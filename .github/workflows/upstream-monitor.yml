@@ -430,7 +430,7 @@ jobs:
           cd status-page-publish
           git fetch --quiet --depth 1 origin status-page:refs/remotes/origin/status-page || true
           if git show-ref --verify --quiet refs/remotes/origin/status-page; then
-            git checkout --quiet -b status-page --track origin/status-page
+            git checkout --quiet -B status-page refs/remotes/origin/status-page
           else
             git checkout --quiet --orphan status-page
             git rm -rf . >/dev/null 2>&1 || true

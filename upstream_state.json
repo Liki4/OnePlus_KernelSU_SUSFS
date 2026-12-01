@@ -1,0 +1,54 @@
+{
+  "checked_at": "2026-12-01 15:44:54 UTC",
+  "repository": "Liki4/OnePlus_KernelSU_SUSFS",
+  "upstreams": {
+    "baseband_guard": {
+      "sha": "48d9fdea643bcb41d204541400e9d8656b97a54f",
+      "source": "vc-teahouse/Baseband-guard@main",
+      "status": "initial",
+      "version": "main"
+    },
+    "kernelsu_next_dev": {
+      "sha": "86be765ee431b7d209de566d1503242d154c6ff2",
+      "source": "KernelSU-Next/KernelSU-Next@dev",
+      "status": "initial",
+      "version": "dev"
+    },
+    "oneplus_a15_common": {
+      "sha": "aabe047d52d1532226a514571064c11d2479b96c",
+      "source": "OnePlusOSS/android_kernel_common_oneplus_sm8750@oneplus/sm8750_v_15.0.0_oneplus_13_global",
+      "status": "initial",
+      "version": "6.6.89"
+    },
+    "oneplus_a15_modules": {
+      "sha": "94abfbeabb2b95ab17a560349970565ecfe0c1a1",
+      "source": "OnePlusOSS/android_kernel_modules_and_devicetree_oneplus_sm8750@oneplus/sm8750_v_15.0.0_oneplus_13_global",
+      "status": "initial",
+      "version": "oneplus/sm8750_v_15.0.0_oneplus_13_global"
+    },
+    "oneplus_a16_common": {
+      "sha": "e1b346b6b4f4096eb342ae3684838a942fd6f6c4",
+      "source": "OnePlusOSS/android_kernel_common_oneplus_sm8750@oneplus/sm8750_b_16.0.0_oneplus_13",
+      "status": "initial",
+      "version": "6.6.118"
+    },
+    "oneplus_a16_modules": {
+      "sha": "d50b305f7da9e14715a25120a4ac7b1a4b8b97c3",
+      "source": "OnePlusOSS/android_kernel_modules_and_devicetree_oneplus_sm8750@oneplus/sm8750_b_16.0.0_oneplus_13",
+      "status": "initial",
+      "version": "oneplus/sm8750_b_16.0.0_oneplus_13"
+    },
+    "susfs_gki_android15_6_6": {
+      "sha": "27dd26e169d1ccec7b4d48bb2d157aaa90bb18a5",
+      "source": "simonpunk/susfs4ksu@gki-android15-6.6",
+      "status": "initial",
+      "version": "v2.4.0"
+    },
+    "wildkernel_patches": {
+      "sha": "70c394f16d82b0f85a4f07617630d82dde6d203c",
+      "source": "WildKernels/kernel_patches@main",
+      "status": "initial",
+      "version": "main"
+    }
+  }
+}

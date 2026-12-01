@@ -1,53 +1,68 @@
 {
-  "checked_at": "2026-12-01 15:44:54 UTC",
+  "checked_at": "2026-12-01 16:05:54 UTC",
   "repository": "Liki4/OnePlus_KernelSU_SUSFS",
   "upstreams": {
     "baseband_guard": {
+      "category": "patch",
       "sha": "48d9fdea643bcb41d204541400e9d8656b97a54f",
       "source": "vc-teahouse/Baseband-guard@main",
-      "status": "initial",
+      "status": "unchanged",
       "version": "main"
     },
     "kernelsu_next_dev": {
+      "category": "patch",
       "sha": "86be765ee431b7d209de566d1503242d154c6ff2",
       "source": "KernelSU-Next/KernelSU-Next@dev",
-      "status": "initial",
+      "status": "unchanged",
       "version": "dev"
     },
     "oneplus_a15_common": {
+      "category": "kernel_source",
       "sha": "aabe047d52d1532226a514571064c11d2479b96c",
       "source": "OnePlusOSS/android_kernel_common_oneplus_sm8750@oneplus/sm8750_v_15.0.0_oneplus_13_global",
-      "status": "initial",
+      "status": "unchanged",
       "version": "6.6.89"
     },
     "oneplus_a15_modules": {
+      "category": "kernel_source",
       "sha": "94abfbeabb2b95ab17a560349970565ecfe0c1a1",
       "source": "OnePlusOSS/android_kernel_modules_and_devicetree_oneplus_sm8750@oneplus/sm8750_v_15.0.0_oneplus_13_global",
-      "status": "initial",
+      "status": "unchanged",
       "version": "oneplus/sm8750_v_15.0.0_oneplus_13_global"
     },
     "oneplus_a16_common": {
+      "category": "kernel_source",
       "sha": "e1b346b6b4f4096eb342ae3684838a942fd6f6c4",
       "source": "OnePlusOSS/android_kernel_common_oneplus_sm8750@oneplus/sm8750_b_16.0.0_oneplus_13",
-      "status": "initial",
+      "status": "unchanged",
       "version": "6.6.118"
     },
     "oneplus_a16_modules": {
+      "category": "kernel_source",
       "sha": "d50b305f7da9e14715a25120a4ac7b1a4b8b97c3",
       "source": "OnePlusOSS/android_kernel_modules_and_devicetree_oneplus_sm8750@oneplus/sm8750_b_16.0.0_oneplus_13",
-      "status": "initial",
+      "status": "unchanged",
       "version": "oneplus/sm8750_b_16.0.0_oneplus_13"
     },
+    "oneplus_sm8750_op13_branches": {
+      "category": "kernel_source",
+      "sha": "62d4d74eb5e1bcfa4e6a26d79442c624ea9a13e772bd601407b10c4e469ce540",
+      "source": "OnePlusOSS/android_kernel_common_oneplus_sm8750@branches-containing-oneplus_13",
+      "status": "new",
+      "version": "oneplus/sm8750_b_16.0.0_oneplus_13,oneplus/sm8750_b_16.0.0_oneplus_13s,oneplus/sm8750_b_16.0.0_oneplus_13t,oneplus/sm8750_v_15.0.0_oneplus_13,oneplus/sm8750_v_15.0.0_oneplus_13_global,oneplus/sm8750_v_15.0.2_oneplus_13s,oneplus/sm8750_v_15.0.2_oneplus_13t"
+    },
     "susfs_gki_android15_6_6": {
+      "category": "patch",
       "sha": "27dd26e169d1ccec7b4d48bb2d157aaa90bb18a5",
       "source": "simonpunk/susfs4ksu@gki-android15-6.6",
-      "status": "initial",
+      "status": "unchanged",
       "version": "v2.4.0"
     },
     "wildkernel_patches": {
+      "category": "patch",
       "sha": "70c394f16d82b0f85a4f07617630d82dde6d203c",
       "source": "WildKernels/kernel_patches@main",
-      "status": "initial",
+      "status": "unchanged",
       "version": "main"
     }
   }

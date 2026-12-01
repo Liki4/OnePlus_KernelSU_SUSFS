@@ -1,0 +1,359 @@
+name: Upstream Monitor & Auto-Build
+
+on:
+  schedule:
+    - cron: '0 */12 * * *'
+  workflow_dispatch:
+    inputs:
+      auto_build:
+        description: 'Automatically start a kernel build when upstream changes are detected'
+        required: false
+        type: boolean
+        default: true
+      force_build:
+        description: 'Force a kernel build even if no upstream changed'
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+  actions: write
+  issues: write
+
+jobs:
+  monitor:
+    runs-on: ubuntu-24.04
+    outputs:
+      changes_found: ${{ steps.monitor.outputs.changes_found }}
+      should_build: ${{ steps.monitor.outputs.should_build }}
+      change_summary: ${{ steps.monitor.outputs.change_summary }}
+      is_initial: ${{ steps.monitor.outputs.is_initial }}
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - name: Load previous upstream state
+        shell: bash
+        run: |
+          set -euo pipefail
+          rm -rf status-page-checkout previous_upstream_state.json
+          if git clone --quiet --branch status-page --single-branch --depth 1 \
+            "https://x-access-token:${GH_TOKEN}@github.com/${{ github.repository }}.git" \
+            status-page-checkout 2>/tmp/status-page-clone.log; then
+            if [ -f status-page-checkout/upstream_state.json ]; then
+              cp status-page-checkout/upstream_state.json previous_upstream_state.json
+              echo "Loaded previous upstream_state.json from status-page"
+            else
+              echo "status-page exists but has no upstream_state.json; treating as initial state"
+            fi
+          else
+            echo "status-page branch does not exist yet; treating as initial state"
+            cat /tmp/status-page-clone.log || true
+          fi
+
+      - name: Query upstreams and compare state
+        id: monitor
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 <<'PY'
+          import json
+          import os
+          import time
+          import urllib.error
+          import urllib.parse
+          import urllib.request
+          from datetime import datetime, timezone
+          from pathlib import Path
+
+          GITHUB_TOKEN = os.environ.get('GH_TOKEN', '')
+          EVENT_NAME = os.environ.get('GITHUB_EVENT_NAME', '')
+          AUTO_BUILD = '${{ inputs.auto_build }}'.lower() == 'true'
+          FORCE_BUILD = '${{ inputs.force_build }}'.lower() == 'true'
+          REPO = os.environ.get('GITHUB_REPOSITORY', '')
+          SERVER = os.environ.get('GITHUB_SERVER_URL', 'https://github.com')
+          RUN_ID = os.environ.get('GITHUB_RUN_ID', '')
+
+          def request_json(url, data=None, headers=None, retries=3):
+              body = None
+              req_headers = {'User-Agent': 'liki4kernel-upstream-monitor'}
+              if headers:
+                  req_headers.update(headers)
+              if data is not None:
+                  body = json.dumps(data).encode('utf-8')
+                  req_headers['Content-Type'] = 'application/json'
+              for attempt in range(1, retries + 1):
+                  try:
+                      req = urllib.request.Request(url, data=body, headers=req_headers)
+                      with urllib.request.urlopen(req, timeout=30) as response:
+                          return json.loads(response.read().decode('utf-8'))
+                  except Exception as exc:
+                      if attempt == retries:
+                          raise RuntimeError(f'failed after {retries} attempts: {url}: {exc}') from exc
+                      print(f'warning: request attempt {attempt}/{retries} failed for {url}: {exc}')
+                      time.sleep(attempt * 5)
+
+          def request_text(url, retries=3):
+              headers = {'User-Agent': 'liki4kernel-upstream-monitor'}
+              if GITHUB_TOKEN and 'api.github.com' in url:
+                  headers['Authorization'] = f'Bearer {GITHUB_TOKEN}'
+              for attempt in range(1, retries + 1):
+                  try:
+                      req = urllib.request.Request(url, headers=headers)
+                      with urllib.request.urlopen(req, timeout=30) as response:
+                          return response.read().decode('utf-8')
+                  except Exception as exc:
+                      if attempt == retries:
+                          raise RuntimeError(f'failed after {retries} attempts: {url}: {exc}') from exc
+                      print(f'warning: request attempt {attempt}/{retries} failed for {url}: {exc}')
+                      time.sleep(attempt * 5)
+
+          def github_commit(repo, ref):
+              encoded_ref = urllib.parse.quote(ref, safe='')
+              url = f'https://api.github.com/repos/{repo}/commits/{encoded_ref}'
+              headers = {'Accept': 'application/vnd.github+json'}
+              if GITHUB_TOKEN:
+                  headers['Authorization'] = f'Bearer {GITHUB_TOKEN}'
+              data = request_json(url, headers=headers)
+              return data['sha']
+
+          def github_kernel_version(repo, ref):
+              encoded_ref = urllib.parse.quote(ref, safe='')
+              text = request_text(f'https://raw.githubusercontent.com/{repo}/{encoded_ref}/Makefile')
+              values = {}
+              for key in ('VERSION', 'PATCHLEVEL', 'SUBLEVEL'):
+                  for line in text.splitlines():
+                      if line.startswith(f'{key} ='):
+                          values[key] = line.split('=', 1)[1].strip()
+                          break
+              if all(k in values for k in ('VERSION', 'PATCHLEVEL', 'SUBLEVEL')):
+                  return f"{values['VERSION']}.{values['PATCHLEVEL']}.{values['SUBLEVEL']}"
+              return 'unknown'
+
+          def gitlab_susfs():
+              query = '''{
+                project(fullPath: "simonpunk/susfs4ksu") {
+                  repository {
+                    commit(ref: "gki-android15-6.6") { sha }
+                    blobs(paths: ["kernel_patches/include/linux/susfs.h"], ref: "gki-android15-6.6") {
+                      nodes { rawBlob }
+                    }
+                  }
+                }
+              }'''
+              data = request_json('https://gitlab.com/api/graphql', data={'query': query})
+              repo = data['data']['project']['repository']
+              sha = repo['commit']['sha']
+              blob = repo['blobs']['nodes'][0]['rawBlob']
+              version = 'unknown'
+              for line in blob.splitlines():
+                  if '#define SUSFS_VERSION' in line:
+                      parts = line.split('"')
+                      if len(parts) >= 2:
+                          version = parts[1]
+                      break
+              return sha, version
+
+          tracked = []
+
+          def add_github(key, repo, ref, kernel_version=False):
+              sha = github_commit(repo, ref)
+              note = github_kernel_version(repo, sha) if kernel_version else ref
+              tracked.append({
+                  'key': key,
+                  'source': f'{repo}@{ref}',
+                  'sha': sha,
+                  'version': note,
+              })
+
+          add_github('oneplus_a16_common', 'OnePlusOSS/android_kernel_common_oneplus_sm8750', 'oneplus/sm8750_b_16.0.0_oneplus_13', True)
+          add_github('oneplus_a16_modules', 'OnePlusOSS/android_kernel_modules_and_devicetree_oneplus_sm8750', 'oneplus/sm8750_b_16.0.0_oneplus_13')
+          add_github('oneplus_a15_common', 'OnePlusOSS/android_kernel_common_oneplus_sm8750', 'oneplus/sm8750_v_15.0.0_oneplus_13_global', True)
+          add_github('oneplus_a15_modules', 'OnePlusOSS/android_kernel_modules_and_devicetree_oneplus_sm8750', 'oneplus/sm8750_v_15.0.0_oneplus_13_global')
+          add_github('kernelsu_next_dev', 'KernelSU-Next/KernelSU-Next', 'dev')
+          susfs_sha, susfs_version = gitlab_susfs()
+          tracked.append({
+              'key': 'susfs_gki_android15_6_6',
+              'source': 'simonpunk/susfs4ksu@gki-android15-6.6',
+              'sha': susfs_sha,
+              'version': susfs_version,
+          })
+          add_github('wildkernel_patches', 'WildKernels/kernel_patches', 'main')
+          add_github('baseband_guard', 'vc-teahouse/Baseband-guard', 'main')
+
+          previous_path = Path('previous_upstream_state.json')
+          is_initial = not previous_path.exists()
+          previous = {}
+          if not is_initial:
+              try:
+                  previous_state = json.loads(previous_path.read_text())
+                  previous = previous_state.get('upstreams', {})
+              except Exception as exc:
+                  raise RuntimeError(f'could not parse previous upstream_state.json: {exc}') from exc
+
+          upstreams = {}
+          changed_rows = []
+          for item in tracked:
+              key = item['key']
+              old_sha = previous.get(key, {}).get('sha')
+              changed = (not is_initial) and old_sha != item['sha']
+              status = 'initial' if is_initial else ('changed' if changed else 'unchanged')
+              if changed:
+                  changed_rows.append(f"- {item['source']}: `{str(old_sha)[:12]}` -> `{item['sha'][:12]}`")
+              upstreams[key] = {
+                  'source': item['source'],
+                  'sha': item['sha'],
+                  'version': item['version'],
+                  'status': status,
+              }
+
+          changes_found = bool(changed_rows)
+          if is_initial:
+              should_build = FORCE_BUILD
+          else:
+              should_build = changes_found and (EVENT_NAME == 'schedule' or AUTO_BUILD or FORCE_BUILD)
+          if FORCE_BUILD:
+              should_build = True
+
+          checked_at = datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M:%S UTC')
+          state = {
+              'checked_at': checked_at,
+              'repository': REPO,
+              'upstreams': upstreams,
+          }
+          Path('upstream_state.json').write_text(json.dumps(state, indent=2, sort_keys=True) + '\n')
+
+          run_url = f'{SERVER}/{REPO}/actions/runs/{RUN_ID}' if REPO and RUN_ID else ''
+          lines = [
+              '# Liki4Kernel Upstream Status',
+              '',
+              f'Last checked: **{checked_at}**',
+          ]
+          if run_url:
+              lines.append(f'Monitor run: [{RUN_ID}]({run_url})')
+          lines.extend([
+              '',
+              '| Upstream | Ref/source | Short SHA | Version / note | Status |',
+              '|----------|------------|-----------|----------------|--------|',
+          ])
+          for item in upstreams.values():
+              lines.append(
+                  f"| `{item['source'].split('@')[0]}` | `{item['source'].split('@', 1)[1]}` | `{item['sha'][:12]}` | `{item['version']}` | {item['status']} |"
+              )
+          lines.extend(['', 'This page is updated automatically by the `Upstream Monitor & Auto-Build` workflow.', ''])
+          Path('README.md').write_text('\n'.join(lines))
+
+          if changes_found:
+              summary = 'Changed upstreams:\n' + '\n'.join(changed_rows)
+          elif is_initial:
+              summary = 'Initial upstream state captured; no upstream diff is available yet.'
+          else:
+              summary = 'No upstream changes detected.'
+
+          output = Path(os.environ['GITHUB_OUTPUT'])
+          with output.open('a') as fh:
+              fh.write(f"changes_found={'true' if changes_found else 'false'}\n")
+              fh.write(f"should_build={'true' if should_build else 'false'}\n")
+              fh.write(f"is_initial={'true' if is_initial else 'false'}\n")
+              fh.write('change_summary<<EOF\n')
+              fh.write(summary + '\n')
+              fh.write('EOF\n')
+
+          print(summary)
+          print(f'should_build={should_build}')
+          PY
+
+      - name: Upload upstream monitor state
+        uses: actions/upload-artifact@v7
+        with:
+          name: upstream-monitor-state
+          path: |
+            upstream_state.json
+            README.md
+          retention-days: 1
+          if-no-files-found: error
+
+  auto-build:
+    needs: monitor
+    if: needs.monitor.outputs.should_build == 'true'
+    uses: ./.github/workflows/build-kernel-release.yml
+    with:
+      make_release: true
+      op_model: 'A15+16'
+      ksu_options: '[{"type":"ksun","hash":"dev"}]'
+      optimize_level: 'O2'
+      mlgo: true
+      clean_build: false
+      debug: false
+      mirror_toolchains: false
+    secrets: inherit
+
+  update-status:
+    needs: [monitor, auto-build]
+    if: always() && needs.monitor.result == 'success' && (needs.auto-build.result == 'success' || needs.auto-build.result == 'skipped')
+    runs-on: ubuntu-24.04
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - name: Download upstream monitor state
+        uses: actions/download-artifact@v8
+        with:
+          name: upstream-monitor-state
+          path: monitor-state
+
+      - name: Publish status-page branch
+        shell: bash
+        run: |
+          set -euo pipefail
+          rm -rf status-page-publish
+          git clone --quiet --no-checkout --depth 1 \
+            "https://x-access-token:${GH_TOKEN}@github.com/${{ github.repository }}.git" \
+            status-page-publish
+          cd status-page-publish
+          git fetch --quiet --depth 1 origin status-page:refs/remotes/origin/status-page || true
+          if git show-ref --verify --quiet refs/remotes/origin/status-page; then
+            git checkout --quiet -b status-page --track origin/status-page
+          else
+            git checkout --quiet --orphan status-page
+            git rm -rf . >/dev/null 2>&1 || true
+          fi
+          cp ../monitor-state/upstream_state.json upstream_state.json
+          cp ../monitor-state/README.md README.md
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add upstream_state.json README.md
+          if git diff --cached --quiet; then
+            echo "status-page is already up to date"
+          else
+            git commit -m "Update upstream status [skip ci]"
+            git push -u origin status-page
+          fi
+
+  notify-failure:
+    needs: [monitor, auto-build]
+    if: always() && needs.monitor.result == 'success' && needs.auto-build.result == 'failure'
+    runs-on: ubuntu-24.04
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - name: Open build failure issue
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh api "repos/${{ github.repository }}/labels" \
+            -f name=build-failure -f color=B60205 \
+            -f description='Automated Liki4Kernel build failure' >/dev/null 2>&1 || true
+          cat > issue-body.md <<'EOF'
+          The automated Liki4Kernel build failed after an upstream monitor update.
+
+          Workflow run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+
+          ${{ needs.monitor.outputs.change_summary }}
+
+          Please investigate the failed build. The upstream state was not advanced, so the next scheduled monitor run will retry the build.
+          EOF
+          gh issue create \
+            --repo "${{ github.repository }}" \
+            --title "Automated Liki4Kernel build failed" \
+            --body-file issue-body.md \
+            --label build-failure

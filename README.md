@@ -4,15 +4,26 @@ Liki4Kernel (`Liki4/OnePlus_KernelSU_SUSFS`) is an automated custom kernel build
 
 ## Supported targets
 
-| Config | OxygenOS | Kernel branch/version | Manifest |
-|--------|----------|-----------------------|----------|
-| `OP13` | OOS 16 | android15-6.6 latest | `oneplus_13_w.xml` |
-| `OP13-6.6.89` | OOS 16 | android15-6.6.89 | `oneplus_13_6.6.89_w.xml` |
-| `OP13-CPH` | OOS 15 | android15-6.6 latest global | `oneplus_13_global_v.xml` |
-| `OP13-CPH-6.6.56` | OOS 15 | android15-6.6.56 global | `oneplus_13_global_6.6.56_v.xml` |
-| `OP13-6.6.30` | OOS 15 | android15-6.6.30 | `oneplus_13_6.6.30_v.xml` |
+Every target is pinned to an exact kernel version and exact OnePlusOSS commit SHAs. No target tracks a floating `latest` branch.
 
-Only the five OxygenOS configurations above are in scope.
+| Config | OxygenOS | Kernel version | Common SHA | Modules/devicetree SHA | Manifest |
+|--------|----------|----------------|------------|------------------------|----------|
+| `OP13-6.6.118` | OOS 16 | 6.6.118 | `e1b346b6b4f4` | `d50b305f7da9` | `oneplus_13_6.6.118_w.xml` |
+| `OP13-6.6.89` | OOS 16 | 6.6.89 | `5a5534458764` | `9e08115481a5` | `oneplus_13_6.6.89_w.xml` |
+| `OP13-CPH-6.6.89` | OOS 15 global | 6.6.89 | `aabe047d52d1` | `94abfbeabb2b` | `oneplus_13_global_6.6.89_v.xml` |
+| `OP13-CPH-6.6.56` | OOS 15 global | 6.6.56 | `cec4a1056a32` | `de0016ff6d2b` | `oneplus_13_global_6.6.56_v.xml` |
+| `OP13-6.6.30` | OOS 15 | 6.6.30 | `f9c1a38fe1bf` | `1fdb1a2da147` | `oneplus_13_6.6.30_v.xml` |
+
+Only the five pinned OxygenOS configurations above are in scope.
+
+## Pinning policy
+
+Kernel source manifests never track moving OnePlusOSS branch names. Each supported target is immutable: its manifest points both OnePlusOSS kernel projects at exact 40-character commit SHAs, and its config filename/model identify the corresponding kernel version.
+
+Future OnePlus kernel updates are added as **new pinned entries** rather than moving existing entries. The upstream monitor distinguishes two kinds of upstream changes:
+
+- KernelSU-Next, SUSFS, WildKernels kernel patches, and Baseband Guard changes automatically rebuild all pinned targets.
+- OnePlusOSS kernel source changes, including newly published OnePlus 13 branches, open a `new-kernel-source` issue with the exact new SHAs or branch names so a new pinned config and manifest can be added deliberately.
 
 ## Features
 
@@ -34,8 +45,10 @@ Only the five OxygenOS configurations above are in scope.
 
 ## Builds and automation
 
-- **Manual builds:** run the `Build and Release Liki4Kernel` workflow (`.github/workflows/build-kernel-release.yml`). It supports all five configurations individually, `A15`, `A16`, or all targets through `A15+16`, and can publish a GitHub Release directly.
-- **Automatic upstream monitoring:** the `Upstream Monitor & Auto-Build` workflow (`.github/workflows/upstream-monitor.yml`) runs every 12 hours. It tracks the OnePlus OSS kernel/module branches, KernelSU-Next, SUSFS, WildKernels kernel patches, and Baseband Guard. When a tracked upstream commit changes, it triggers an `A15+16` release build automatically.
+- **Manual builds:** run the `Build and Release Liki4Kernel` workflow (`.github/workflows/build-kernel-release.yml`). It supports all five pinned configurations individually, `A15`, `A16`, or all targets through `A15+16`, and can publish a GitHub Release directly.
+- **Automatic upstream monitoring:** the `Upstream Monitor & Auto-Build` workflow (`.github/workflows/upstream-monitor.yml`) runs every 12 hours. It tracks KernelSU-Next, SUSFS, WildKernels kernel patches, Baseband Guard, the OnePlusOSS OnePlus 13 kernel/module branches, and the list of published OnePlus 13 branch names.
+- **Automatic rebuilds:** patch and root upstream changes trigger an `A15+16` release build automatically.
+- **Kernel update notifications:** OnePlusOSS source updates and newly detected OnePlus 13 branches open a GitHub issue labeled `new-kernel-source` instead of rebuilding old pinned SHAs.
 - **Status dashboard:** the latest upstream state is published to the [`status-page` branch](../../tree/status-page).
 
 Builds are packaged as flashable AnyKernel3 ZIP files named `Liki4Kernel_*.zip` and published as GitHub Release assets when releases are enabled.

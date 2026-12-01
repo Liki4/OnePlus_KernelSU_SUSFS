@@ -20,9 +20,9 @@ on:
           - A15+16
           - A16
           - A15
-          - OP13
+          - OP13-6.6.118
           - OP13-6.6.89
-          - OP13-CPH
+          - OP13-CPH-6.6.89
           - OP13-CPH-6.6.56
           - OP13-6.6.30
         default: A15+16
@@ -180,7 +180,7 @@ jobs:
             A15)
               jq_filter="map(select(.os_version == \"A15\"))"
               ;;
-            OP13|OP13-6.6.89|OP13-CPH|OP13-CPH-6.6.56|OP13-6.6.30)
+            OP13-6.6.118|OP13-6.6.89|OP13-CPH-6.6.89|OP13-CPH-6.6.56|OP13-6.6.30)
               jq_filter="map(select(.model == \"$input\"))"
               ;;
             *)
@@ -1024,7 +1024,7 @@ jobs:
             fi
             
             download_url="https://github.com/${REPO_FULL_NAME}/releases/download/${NEW_TAG}/${zipfile}.zip"
-            model_link="[$model]($download_url)"
+            model_link="[$possible_orig_model]($download_url)"
             printf "| %s | %-10s | %-16s | %-48s |\n" \
               "$model_link" "$os_display_version" "$kernel_ver" "$features_str" >> release_notes.md
           done < <(printf '%s\n' "${!device_info[@]}" | sort)

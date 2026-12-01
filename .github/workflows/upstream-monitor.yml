@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       auto_build:
-        description: 'Automatically start a kernel build when upstream changes are detected'
+        description: 'Automatically start a kernel build when patch upstream changes are detected'
         required: false
         type: boolean
         default: true
@@ -26,8 +26,11 @@ jobs:
     runs-on: ubuntu-24.04
     outputs:
       changes_found: ${{ steps.monitor.outputs.changes_found }}
+      patch_changes_found: ${{ steps.monitor.outputs.patch_changes_found }}
+      kernel_source_changes_found: ${{ steps.monitor.outputs.kernel_source_changes_found }}
       should_build: ${{ steps.monitor.outputs.should_build }}
       change_summary: ${{ steps.monitor.outputs.change_summary }}
+      kernel_source_summary: ${{ steps.monitor.outputs.kernel_source_summary }}
       is_initial: ${{ steps.monitor.outputs.is_initial }}
     env:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -57,10 +60,10 @@ jobs:
         run: |
           set -euo pipefail
           python3 <<'PY'
+          import hashlib
           import json
           import os
           import time
-          import urllib.error
           import urllib.parse
           import urllib.request
           from datetime import datetime, timezone
@@ -73,6 +76,8 @@ jobs:
           REPO = os.environ.get('GITHUB_REPOSITORY', '')
           SERVER = os.environ.get('GITHUB_SERVER_URL', 'https://github.com')
           RUN_ID = os.environ.get('GITHUB_RUN_ID', '')
+          PATCH_CATEGORY = 'patch'
+          KERNEL_SOURCE_CATEGORY = 'kernel_source'
 
           def request_json(url, data=None, headers=None, retries=3):
               body = None
@@ -108,13 +113,16 @@ jobs:
                       print(f'warning: request attempt {attempt}/{retries} failed for {url}: {exc}')
                       time.sleep(attempt * 5)
 
-          def github_commit(repo, ref):
-              encoded_ref = urllib.parse.quote(ref, safe='')
-              url = f'https://api.github.com/repos/{repo}/commits/{encoded_ref}'
+          def github_headers():
               headers = {'Accept': 'application/vnd.github+json'}
               if GITHUB_TOKEN:
                   headers['Authorization'] = f'Bearer {GITHUB_TOKEN}'
-              data = request_json(url, headers=headers)
+              return headers
+
+          def github_commit(repo, ref):
+              encoded_ref = urllib.parse.quote(ref, safe='')
+              url = f'https://api.github.com/repos/{repo}/commits/{encoded_ref}'
+              data = request_json(url, headers=github_headers())
               return data['sha']
 
           def github_kernel_version(repo, ref):
@@ -129,6 +137,18 @@ jobs:
               if all(k in values for k in ('VERSION', 'PATCHLEVEL', 'SUBLEVEL')):
                   return f"{values['VERSION']}.{values['PATCHLEVEL']}.{values['SUBLEVEL']}"
               return 'unknown'
+
+          def github_oneplus_13_branches(repo):
+              branches = []
+              page = 1
+              while True:
+                  url = f'https://api.github.com/repos/{repo}/branches?per_page=100&page={page}'
+                  data = request_json(url, headers=github_headers())
+                  branches.extend(branch['name'] for branch in data)
+                  if len(data) < 100:
+                      break
+                  page += 1
+              return sorted(name for name in branches if 'oneplus_13' in name)
 
           def gitlab_susfs():
               query = '''{
@@ -156,30 +176,43 @@ jobs:
 
           tracked = []
 
-          def add_github(key, repo, ref, kernel_version=False):
+          def add_github(key, repo, ref, category, kernel_version=False):
               sha = github_commit(repo, ref)
               note = github_kernel_version(repo, sha) if kernel_version else ref
               tracked.append({
                   'key': key,
+                  'category': category,
                   'source': f'{repo}@{ref}',
                   'sha': sha,
                   'version': note,
               })
 
-          add_github('oneplus_a16_common', 'OnePlusOSS/android_kernel_common_oneplus_sm8750', 'oneplus/sm8750_b_16.0.0_oneplus_13', True)
-          add_github('oneplus_a16_modules', 'OnePlusOSS/android_kernel_modules_and_devicetree_oneplus_sm8750', 'oneplus/sm8750_b_16.0.0_oneplus_13')
-          add_github('oneplus_a15_common', 'OnePlusOSS/android_kernel_common_oneplus_sm8750', 'oneplus/sm8750_v_15.0.0_oneplus_13_global', True)
-          add_github('oneplus_a15_modules', 'OnePlusOSS/android_kernel_modules_and_devicetree_oneplus_sm8750', 'oneplus/sm8750_v_15.0.0_oneplus_13_global')
-          add_github('kernelsu_next_dev', 'KernelSU-Next/KernelSU-Next', 'dev')
+          add_github('kernelsu_next_dev', 'KernelSU-Next/KernelSU-Next', 'dev', PATCH_CATEGORY)
           susfs_sha, susfs_version = gitlab_susfs()
           tracked.append({
               'key': 'susfs_gki_android15_6_6',
+              'category': PATCH_CATEGORY,
               'source': 'simonpunk/susfs4ksu@gki-android15-6.6',
               'sha': susfs_sha,
               'version': susfs_version,
           })
-          add_github('wildkernel_patches', 'WildKernels/kernel_patches', 'main')
-          add_github('baseband_guard', 'vc-teahouse/Baseband-guard', 'main')
+          add_github('wildkernel_patches', 'WildKernels/kernel_patches', 'main', PATCH_CATEGORY)
+          add_github('baseband_guard', 'vc-teahouse/Baseband-guard', 'main', PATCH_CATEGORY)
+
+          add_github('oneplus_a16_common', 'OnePlusOSS/android_kernel_common_oneplus_sm8750', 'oneplus/sm8750_b_16.0.0_oneplus_13', KERNEL_SOURCE_CATEGORY, True)
+          add_github('oneplus_a16_modules', 'OnePlusOSS/android_kernel_modules_and_devicetree_oneplus_sm8750', 'oneplus/sm8750_b_16.0.0_oneplus_13', KERNEL_SOURCE_CATEGORY)
+          add_github('oneplus_a15_common', 'OnePlusOSS/android_kernel_common_oneplus_sm8750', 'oneplus/sm8750_v_15.0.0_oneplus_13_global', KERNEL_SOURCE_CATEGORY, True)
+          add_github('oneplus_a15_modules', 'OnePlusOSS/android_kernel_modules_and_devicetree_oneplus_sm8750', 'oneplus/sm8750_v_15.0.0_oneplus_13_global', KERNEL_SOURCE_CATEGORY)
+
+          oneplus_13_branches = github_oneplus_13_branches('OnePlusOSS/android_kernel_common_oneplus_sm8750')
+          branch_list = ','.join(oneplus_13_branches)
+          tracked.append({
+              'key': 'oneplus_sm8750_op13_branches',
+              'category': KERNEL_SOURCE_CATEGORY,
+              'source': 'OnePlusOSS/android_kernel_common_oneplus_sm8750@branches-containing-oneplus_13',
+              'sha': hashlib.sha256(branch_list.encode('utf-8')).hexdigest(),
+              'version': branch_list,
+          })
 
           previous_path = Path('previous_upstream_state.json')
           is_initial = not previous_path.exists()
@@ -191,29 +224,57 @@ jobs:
               except Exception as exc:
                   raise RuntimeError(f'could not parse previous upstream_state.json: {exc}') from exc
 
+          def format_change(item, old):
+              old_sha = old.get('sha')
+              old_version = old.get('version', '')
+              if item['key'] == 'oneplus_sm8750_op13_branches':
+                  old_branches = set(filter(None, old_version.split(',')))
+                  new_branches = set(filter(None, item['version'].split(',')))
+                  added = sorted(new_branches - old_branches)
+                  removed = sorted(old_branches - new_branches)
+                  details = []
+                  if added:
+                      details.append('added branches: ' + ', '.join(f'`{name}`' for name in added))
+                  if removed:
+                      details.append('removed branches: ' + ', '.join(f'`{name}`' for name in removed))
+                  if not details:
+                      details.append(f"branch-list digest `{old_sha}` -> `{item['sha']}`")
+                  details.append('current branches: ' + ', '.join(f'`{name}`' for name in sorted(new_branches)))
+                  return f"- {item['source']}: " + '; '.join(details)
+              version_note = ''
+              if old_version != item['version']:
+                  version_note = f"; version/note `{old_version}` -> `{item['version']}`"
+              return f"- {item['source']}: `{old_sha}` -> `{item['sha']}`{version_note}"
+
           upstreams = {}
-          changed_rows = []
+          patch_changed_rows = []
+          kernel_source_changed_rows = []
           for item in tracked:
               key = item['key']
-              old_sha = previous.get(key, {}).get('sha')
-              changed = (not is_initial) and old_sha != item['sha']
-              status = 'initial' if is_initial else ('changed' if changed else 'unchanged')
+              old = previous.get(key, {})
+              changed = (not is_initial) and bool(old) and old.get('sha') != item['sha']
+              status = 'initial' if is_initial else ('changed' if changed else ('new' if not old else 'unchanged'))
               if changed:
-                  changed_rows.append(f"- {item['source']}: `{str(old_sha)[:12]}` -> `{item['sha'][:12]}`")
+                  row = format_change(item, old)
+                  if item['category'] == PATCH_CATEGORY:
+                      patch_changed_rows.append(row)
+                  else:
+                      kernel_source_changed_rows.append(row)
               upstreams[key] = {
+                  'category': item['category'],
                   'source': item['source'],
                   'sha': item['sha'],
                   'version': item['version'],
                   'status': status,
               }
 
-          changes_found = bool(changed_rows)
+          patch_changes_found = bool(patch_changed_rows)
+          kernel_source_changes_found = bool(kernel_source_changed_rows)
+          changes_found = patch_changes_found or kernel_source_changes_found
           if is_initial:
               should_build = FORCE_BUILD
           else:
-              should_build = changes_found and (EVENT_NAME == 'schedule' or AUTO_BUILD or FORCE_BUILD)
-          if FORCE_BUILD:
-              should_build = True
+              should_build = (patch_changes_found and (EVENT_NAME == 'schedule' or AUTO_BUILD)) or FORCE_BUILD
 
           checked_at = datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M:%S UTC')
           state = {
@@ -233,33 +294,56 @@ jobs:
               lines.append(f'Monitor run: [{RUN_ID}]({run_url})')
           lines.extend([
               '',
-              '| Upstream | Ref/source | Short SHA | Version / note | Status |',
-              '|----------|------------|-----------|----------------|--------|',
+              '| Category | Upstream | Ref/source | Short SHA | Version / note | Status |',
+              '|----------|----------|------------|-----------|----------------|--------|',
           ])
           for item in upstreams.values():
+              version = item['version']
+              if item['source'].endswith('branches-containing-oneplus_13') and len(version) > 160:
+                  version = version[:157] + '...'
               lines.append(
-                  f"| `{item['source'].split('@')[0]}` | `{item['source'].split('@', 1)[1]}` | `{item['sha'][:12]}` | `{item['version']}` | {item['status']} |"
+                  f"| {item['category']} | `{item['source'].split('@')[0]}` | `{item['source'].split('@', 1)[1]}` | `{item['sha'][:12]}` | `{version}` | {item['status']} |"
               )
           lines.extend(['', 'This page is updated automatically by the `Upstream Monitor & Auto-Build` workflow.', ''])
           Path('README.md').write_text('\n'.join(lines))
 
+          all_changed_rows = patch_changed_rows + kernel_source_changed_rows
           if changes_found:
-              summary = 'Changed upstreams:\n' + '\n'.join(changed_rows)
+              summary = 'Changed upstreams:\n' + '\n'.join(all_changed_rows)
           elif is_initial:
               summary = 'Initial upstream state captured; no upstream diff is available yet.'
           else:
               summary = 'No upstream changes detected.'
 
+          if kernel_source_changes_found:
+              kernel_source_summary = (
+                  'OnePlusOSS kernel source changes were detected. Existing pinned builds were not rebuilt.\n\n'
+                  + '\n'.join(kernel_source_changed_rows)
+                  + '\n\nAdd a new explicitly pinned config and manifest entry for the appropriate kernel version/commit SHA. '
+                    'Do not move or rewrite existing pinned entries.'
+              )
+          elif is_initial:
+              kernel_source_summary = 'Initial upstream state captured; no kernel source diff is available yet.'
+          else:
+              kernel_source_summary = 'No OnePlusOSS kernel source changes detected.'
+
           output = Path(os.environ['GITHUB_OUTPUT'])
           with output.open('a') as fh:
               fh.write(f"changes_found={'true' if changes_found else 'false'}\n")
+              fh.write(f"patch_changes_found={'true' if patch_changes_found else 'false'}\n")
+              fh.write(f"kernel_source_changes_found={'true' if kernel_source_changes_found else 'false'}\n")
               fh.write(f"should_build={'true' if should_build else 'false'}\n")
               fh.write(f"is_initial={'true' if is_initial else 'false'}\n")
               fh.write('change_summary<<EOF\n')
               fh.write(summary + '\n')
               fh.write('EOF\n')
+              fh.write('kernel_source_summary<<EOF\n')
+              fh.write(kernel_source_summary + '\n')
+              fh.write('EOF\n')
 
           print(summary)
+          print(f'patch_changes_found={patch_changes_found}')
+          print(f'kernel_source_changes_found={kernel_source_changes_found}')
           print(f'should_build={should_build}')
           PY
 
@@ -287,6 +371,40 @@ jobs:
       debug: false
       mirror_toolchains: false
     secrets: inherit
+
+  notify-new-kernel-source:
+    needs: monitor
+    if: needs.monitor.outputs.kernel_source_changes_found == 'true'
+    runs-on: ubuntu-24.04
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - name: Open new kernel source issue
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh api "repos/${{ github.repository }}/labels" \
+            -f name=new-kernel-source -f color=1D76DB \
+            -f description='OnePlusOSS kernel source update requiring a new pinned target' >/dev/null 2>&1 || true
+          cat > issue-body.md <<'EOF'
+          OnePlusOSS kernel source changes were detected. Liki4Kernel targets are pinned, so these changes did **not** trigger a rebuild of existing pinned commits.
+
+          ${{ needs.monitor.outputs.kernel_source_summary }}
+
+          ## Required action
+
+          1. Inspect the exact branch/commit SHA pairs above.
+          2. Add a new explicitly pinned config JSON and manifest XML entry for the appropriate kernel version.
+          3. Keep every existing pinned target unchanged.
+          4. Update the build matrix choices and README target table for the new pinned entry.
+
+          Workflow run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          EOF
+          gh issue create \
+            --repo "${{ github.repository }}" \
+            --title "New OnePlusOSS kernel source detected" \
+            --body-file issue-body.md \
+            --label new-kernel-source
 
   update-status:
     needs: [monitor, auto-build]

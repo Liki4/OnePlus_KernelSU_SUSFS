@@ -22,9 +22,9 @@ on:
         options:
           - ALL
           - android15-6.6
-          - OP13
+          - OP13-6.6.118
           - OP13-6.6.89
-          - OP13-CPH
+          - OP13-CPH-6.6.89
           - OP13-CPH-6.6.56
           - OP13-6.6.30
       
@@ -1070,7 +1070,7 @@ jobs:
           # Clean specific device
           gh workflow run cleanup.yml \
             -f cleanup_type=cache_only \
-            -f device_filter=OP13 \
+            -f device_filter=OP13-6.6.118 \
             -f cache_pattern=ccache_only
           ```
           
@@ -1117,7 +1117,7 @@ jobs:
           # Clean specific phone model
           gh workflow run cleanup.yml \
             -f cleanup_type=cache_only \
-            -f device_filter=OP13 \
+            -f device_filter=OP13-6.6.118 \
             -f cache_pattern=all_caches
           ```
           

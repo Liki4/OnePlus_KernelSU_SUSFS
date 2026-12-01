@@ -51,9 +51,6 @@ runs:
         if [ "${{ inputs.working_dir }}" != "" ]; then 
           cd "${{ inputs.working_dir }}"
         fi
-        git config user.name "github-actions[bot]"
-        git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-        
         TAG_NAME="${{ inputs.cache_bucket }}"
         BASE_FILENAME="cache-${{ inputs.cache_key }}"
         
@@ -65,18 +62,14 @@ runs:
         
         echo "::group:: Checking Release State"
         
-        git fetch --tags --force
-        
-        if ! git rev-parse "$TAG_NAME" >/dev/null 2>&1; then
-          echo "Tag '$TAG_NAME' not found. Creating backdated release..."
-          GIT_COMMITTER_DATE="2015-01-01T12:00:00" git tag -a "$TAG_NAME" -m "General Cache Storage"
-          if git push origin "$TAG_NAME" --force; then
-            gh release create "$TAG_NAME" --title "General Cache" --notes "Automated storage for build assets" --repo "$TARGET_REPO" || true
-          else
-            echo "Push failed, tag might have been created by a parallel job. Continuing..."
-          fi
-        else
-          echo "Release '$TAG_NAME' already exists. Ready for upload."
+        if ! gh release view "$TAG_NAME" --repo "$TARGET_REPO" >/dev/null 2>&1; then
+          # Let GitHub create a missing tag at the default branch, not at the build SHA.
+          gh release create "$TAG_NAME" --repo "$TARGET_REPO" --latest=false \
+            --title "General Cache" --notes "Automated storage for build assets" || \
+            gh release view "$TAG_NAME" --repo "$TARGET_REPO" >/dev/null || {
+              echo "::error::Cache release '$TAG_NAME' is unavailable in $TARGET_REPO"
+              exit 1
+            }
         fi
         echo "::endgroup::"
         

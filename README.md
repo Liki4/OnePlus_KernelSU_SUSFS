@@ -16,9 +16,10 @@ Every target is pinned to an exact kernel version and exact OnePlusOSS commit SH
 
 Only the five pinned configurations above are published. The OP13 GLO
 17.0.0.102 and 17.0.1.202 stock kernels share the same GKI pin.
-The separate OOS 17 workflow offers `baseline`, `features`, `features-guard`
-and an isolated `features-bbr3` diagnostic experiment, not flashable
-releases. See [OOS 17 compatibility](OOS17-COMPATIBILITY.md)
+The separate OOS 17 workflow offers experimental `baseline`, `features`,
+`features-guard`, `ksun-susfs`, and an isolated `features-bbr3` diagnostic
+profile. These are not part of the published A15/A16 release matrix or
+flashable release targets. See [OOS 17 compatibility](OOS17-COMPATIBILITY.md)
 for the patch list, verified module interfaces and outstanding checks.
 
 ## Pinning policy

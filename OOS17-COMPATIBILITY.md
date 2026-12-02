@@ -354,6 +354,101 @@ covers both the prefix and that region (36,823,040 bytes). A patched
 Image fits in the partition, but retaining the old records would attest
 the wrong bytes. No boot image, signature, or installer was generated.
 
+### Experimental `ksun-susfs` profile (KSUN `33355` + SUSFS `v2.4.0`)
+
+The `ksun-susfs` profile combines the stock `.202` GKI baseline with
+KernelSU-Next `v3.4.2` / manager version `33355` and SUSFS `v2.4.0`.
+The base uses pinned common `c4127a25dcf3`, clang `r510928`,
+`CONFIG_LTO_NONE=y`, `CONFIG_MODULE_ALLOW_BTF_MISMATCH=y`, the trusted
+stock GKI public signer, and no non-KSUN/SUSFS feature options. It adds
+KSUN `33355` (`4c706b5938665866ebe16944a481a7b91e3396af`) through the
+shared `patches/ksun-33355-susfs-v2.4.0.patch`, applied with `--fuzz=0`
+and zero rejects, then applies upstream SUSFS `v2.4.0`
+(`27dd26e169d1ccec7b4d48bb2d157aaa90bb18a5`) using the verbatim
+`50_add_susfs_in_gki-android15-6.6.patch` plus
+`CFLAGS_exec.o += -DKSU_NO_PREINIT` in `fs/Makefile`.
+
+Measured local outputs are gitignored under
+`artifacts/CPH2653_17.0.1.202_GLO-6.6.118-ksun-susfs-v2.4.0/`:
+
+| `ksun-susfs` artifact | SHA-256 |
+| --- | --- |
+| `Image` (37,194,240 bytes, `6.6.118-android15-8-Liki4Kernel-4k`) | `bec855964eac2f435d0ef6bda83634cab8992fad501007500df1cf251fe543b7` |
+| `Module.symvers` (all 9,450 rows byte-identical to build 15863337) | `49c001544aa6be9dc33c96c47da79717094161dfafca04e2c43aeba258d35ac0` |
+| `kernel.config` | `f8280e7fbd5f812a210afb2ac44b27c32598978a6d60f0026373cfd6dd576cf5` |
+| `Liki4Kernel_OP13_A17_202_android15-6.6.118_KSUN_33355_SuSFS_v2.4.0_boot.img` (96 MiB / 100,663,296 bytes, v4 header, stale AVB records stripped) | `2d58b03a01874baa1d2b47fca6656e5305d110c27c69e1e0839290b52776cf94` |
+| `Liki4Kernel_OP13_A17_202_android15-6.6.118_KSUN_33355_SuSFS_v2.4.0.zip` (AnyKernel3) | `e1394c584343479ad0e6a270cda82e0688a25f802fd1dea7ce1a1f6396fb9965` |
+| `qemu-ksun.log` | `9ffd454598f3ec0a8d7e477b4a8cd09f35b65f2f98cfb99ae5b8d3226429a7c5` |
+
+`verify.py --profile ksun-susfs` passed: arm64 4K pages, clang
+`r510928`, the embedded stock GKI public signer, all 9,450 of 9,450
+`Module.symvers` rows, and no leaked feature, Baseband Guard or BBRv3
+options. This remains a QEMU/static verification result, not proof of a
+physical `.202` hardware boot.
+
+On QEMU 10.0.13 AArch64 `virt`, `run.sh ksun` booted the Image, loaded
+all four original `.202` system modules (`libarc4`, `rfkill`, `bluetooth`
+and `tls`) through `finit_module` with `flags=0`, and passed live
+`SYS_reboot` supercall probes. The log records the expected
+`CONFIG_MODULE_ALLOW_BTF_MISMATCH=y` module-BTF message, SUSFS version
+`v2.4.0`, variant `GKI`, `CONFIG_KSU_SUSFS_SUS_PATH=1`,
+`CONFIG_KSU_SUSFS_PRIORITY_UID_FILTER=1`, and `OP13-KSUN-SUSFS-PASSED`.
+No physical `.202` hardware boot has been performed yet.
+
+The packaging check ran the actual static arm64 `tools/magiskboot`
+(SHA-256 `4c480c9ffc51b4b9d8c3760bb188fd1eb73972a90983963ef791bca6faa65d6c`)
+extracted from the AnyKernel3 ZIP inside arm64 QEMU. Against the stock
+`.202` `boot.img`, real `unpack` and `repack` produced a
+100,663,296-byte v4 image with SHA-256
+`15fe293fa73fa821d651daf4c19e2c60e045a6e0c2566c15844df5779d91e11d`.
+The replacement `Image` bytes at offset 4096 matched exactly. The repack
+dropped the two extra pre-vbmeta `AVB0` descriptors at stock offsets
+`36806656` and `36808896`, preserved the footer-declared 2,368-byte
+vbmeta payload byte-for-byte (SHA-256
+`17179c6d59a7fcc2cd1d6d354dc65051d893f668f8b46da4a91846e41bc7248b`),
+relocated it to the new page-aligned kernel end `37199872`, and updated
+`original_image_size` and `vbmeta_offset` in the trailing `AVBf` footer.
+By contrast, `pack-boot.py` strips all stale AVB markers for standalone
+`fastboot`/`dd` recovery images.
+
+#### Pre-reboot inactive-slot flashing, verification and recovery
+
+This runbook is for a rooted OOS 16 `.600` installation with the `.202`
+OTA already present on the inactive slot. It is not evidence that the
+profile has booted on hardware.
+
+1. Before flashing, confirm the slot layout with
+   `getprop ro.boot.slot_suffix`; if the active slot is `_a`, the
+   inactive slot is `_b`, and vice versa. Confirm
+   `/dev/block/by-name/boot_<inactive>` currently contains the stock `.202`
+   kernel (`6.6.118-android15-8-gc4127a25dcf3-ab15863337-4k`). Record the active
+   `boot_<active>` partition hash before making any change. Keep both
+   stock `firmware/CPH2653_17.0.1.202_GLO/boot.img` and the repacked
+   `Liki4Kernel_..._boot.img` available on the PC.
+2. In Kernel Flasher, explicitly select the **inactive** slot and flash
+   `Liki4Kernel_OP13_A17_202_android15-6.6.118_KSUN_33355_SuSFS_v2.4.0.zip`.
+3. Do **not** reboot until verifying from the still-rooted `.600` system
+   that `/dev/block/by-name/boot_<inactive>` contains the banner
+   `6.6.118-android15-8-Liki4Kernel-4k` and that the active `.600`
+   `boot_<active>` partition hash is unchanged. If Kernel Flasher did not
+   update the inactive partition or reported a `magiskboot` error, write
+   the verified repacked `Liki4Kernel_..._boot.img` to
+   `/dev/block/by-name/boot_<inactive>` with `dd` followed by `sync`,
+   triple-checking the slot first, then repeat the banner and active-slot
+   checks.
+4. After rebooting into `.202`, confirm `uname -a` reports
+   `6.6.118-android15-8-Liki4Kernel-4k`, KernelSU-Next Manager is
+   `v3.4.2` / `33355` with root active, `ksu_susfs show version` returns
+   `v2.4.0`, and basic hardware works: Wi-Fi, Bluetooth, cellular/radio
+   and storage.
+5. Recovery with an unlocked bootloader: if `.202` boots but root is
+   missing, run `adb reboot bootloader`, confirm the current slot, and
+   flash `fastboot flash boot_<current_slot> Liki4Kernel_..._boot.img`.
+   If `.202` bootloops, flash stock with
+   `fastboot flash boot_<current_slot> firmware/CPH2653_17.0.1.202_GLO/boot.img`,
+   or use `fastboot set_active <old_slot>` if the prior `.600` slot is
+   intact and still bootable.
+
 ## Admission criteria
 
 1. Keep 17 out of the published A15/A16 matrix. Use a separate experimental

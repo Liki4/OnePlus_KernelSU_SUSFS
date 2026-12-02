@@ -673,14 +673,14 @@ runs:
           
           # Default SUSFS branches for each kernel version
           declare -A DEFAULT_SUSFS=(
-            ["android15-6.6"]="gki-android15-6.6"
+            ["android15-6.6"]="ebf876ee4ec4761989b30bc9d545d8e2b85c2270"
           )
           
           # Determine which SUSFS ref to use
           KERNEL_KEY="${{ env.ANDROID_VER }}-${{ env.KERNEL_VER }}"
           if [ -z "$SUSFS_INPUT" ]; then
             # use kernel-specific default
-            SUSFS_BRANCH="${DEFAULT_SUSFS[$KERNEL_KEY]:-gki-android15-6.6}"
+            SUSFS_BRANCH="${DEFAULT_SUSFS[$KERNEL_KEY]:-ebf876ee4ec4761989b30bc9d545d8e2b85c2270}"
             echo "ℹ️  Using default SUSFS branch for $KERNEL_KEY: $SUSFS_BRANCH"
           else
             # 40-char hash or branch/commit passed directly
@@ -1016,7 +1016,7 @@ runs:
           v2.[2-9].*|v2.[1-9][0-9].*|v[3-9].*)
             if [ "${{ inputs.ksu_type }}" = "KSUN" ]; then
               cd "$KSUN_FOLDER"
-              patch -p1 --forward < "$SUSFS_FOLDER/kernel_patches/KernelSU/10_enable_susfs_for_ksu.patch" || true
+              bash "$GITHUB_ACTION_PATH/apply-base-with-rejects.sh" "$SUSFS_FOLDER/kernel_patches/KernelSU/10_enable_susfs_for_ksu.patch"
               SUSFS_FIX_DIR="$KERNEL_PATCHES_FOLDER/next/susfs_fix_patches/$susfs_version"
               if [ ! -d "$SUSFS_FIX_DIR" ]; then
                 FALLBACK_FIX_DIR=$(find "$KERNEL_PATCHES_FOLDER/next/susfs_fix_patches" -mindepth 1 -maxdepth 1 -type d -name 'v*' -printf '%f\n' 2>/dev/null | sort -V | tail -n1)
@@ -1027,14 +1027,20 @@ runs:
                 echo "::warning::SUSFS fix patches for $susfs_version are not available yet; falling back to $FALLBACK_FIX_DIR"
                 SUSFS_FIX_DIR="$KERNEL_PATCHES_FOLDER/next/susfs_fix_patches/$FALLBACK_FIX_DIR"
               fi
-              for file in $(find ./kernel -maxdepth 2 -name "*.rej" -exec basename {} .rej \;); do
+              COMPAT_FIX_DIR="$GITHUB_ACTION_PATH/ksun-v3.4.2-susfs-v2.3.0"
+              for rej_path in $(find ./kernel -maxdepth 2 -name "*.rej"); do
+                file=$(basename "$rej_path" .rej)
                 FIX_PATCH="$SUSFS_FIX_DIR/fix_$file.patch"
+                if [ "$KSUVER" = "33355" ] && [ "$susfs_version" = "v2.3.0" ] && [ -f "$COMPAT_FIX_DIR/fix_$file.patch" ]; then
+                  FIX_PATCH="$COMPAT_FIX_DIR/fix_$file.patch"
+                fi
                 if [ ! -f "$FIX_PATCH" ]; then
                   echo "::error::Required SUSFS fix patch missing: $FIX_PATCH"
                   exit 1
                 fi
                 echo "Patching file: $file with fix_$file.patch"
                 patch -p1 --forward < "$FIX_PATCH"
+                rm -f "$rej_path"
               done
               for required_patch in overwrite_hook_mode.patch ksu_toolkit.patch; do
                 if [ ! -f "$SUSFS_FIX_DIR/$required_patch" ]; then
@@ -1046,6 +1052,11 @@ runs:
               patch -p1 --forward < "$SUSFS_FIX_DIR/overwrite_hook_mode.patch"
               echo "Patching KSU_TOOLKIT Support for SusFS kernel!"
               patch -p1 --forward < "$SUSFS_FIX_DIR/ksu_toolkit.patch"
+              if find ./kernel -maxdepth 2 -name "*.rej" -print -quit | grep -q .; then
+                echo "::error::Unresolved SUSFS patch rejects remain after fix patches"
+                find ./kernel -maxdepth 2 -name "*.rej" -print
+                exit 1
+              fi
             else
               cd "$KSU_FOLDER"
               patch -p1 --forward < "$SUSFS_FOLDER/kernel_patches/KernelSU/10_enable_susfs_for_ksu.patch" || true

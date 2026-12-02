@@ -63,7 +63,7 @@ on:
       android15-6_6_susfs_branch_or_commit:
         description: 'Enter SusFS Branch or commit hash for android15-6.6'
         type: string
-        default: ''
+        default: 'ebf876ee4ec4761989b30bc9d545d8e2b85c2270'
   workflow_call:
     inputs:
       make_release:
@@ -115,7 +115,7 @@ on:
         description: 'Enter SusFS Branch or commit hash for android15-6.6'
         required: false
         type: string
-        default: ''
+        default: 'ebf876ee4ec4761989b30bc9d545d8e2b85c2270'
 
 jobs:
   set-op-model:
@@ -262,7 +262,7 @@ jobs:
           GITLAB_PROJECT_PATH="simonpunk/susfs4ksu"
           
           declare -A default_branches=(
-            ["android15-6.6"]="gki-android15-6.6"
+            ["android15-6.6"]="ebf876ee4ec4761989b30bc9d545d8e2b85c2270"
           )
           
           declare -A user_inputs=(
@@ -280,15 +280,22 @@ jobs:
           declare -A susfs_hashes
           declare -A susfs_versions_per_key
           
+          required_susfs_version=''
+          required_susfs_commit=''
+          if [[ $ksu_type == KSUN && $ksu_ref == v3.4.2 ]]; then
+            required_susfs_version=v2.3.0
+            required_susfs_commit=ebf876ee4ec4761989b30bc9d545d8e2b85c2270
+          fi
+
           for key in "${active_keys[@]}"; do
             default_val="${default_branches[$key]}"
             user_val="${user_inputs[$key]:-$default_val}"
             
-            # Build GraphQL query — include blob fetch only when releasing
+            # Fetch the header for a release or when enforcing a version pairing.
             HASH_QUERY="{ project(fullPath: \"${GITLAB_PROJECT_PATH}\") { repository { ch: commit(ref: \"${user_val}\") { sha } } } }"
             RELEASE_QUERY="{ project(fullPath: \"${GITLAB_PROJECT_PATH}\") { repository { ch: commit(ref: \"${user_val}\") { sha } blobs(paths: [\"kernel_patches/include/linux/susfs.h\"], ref: \"${user_val}\") { nodes { rawBlob } } } } }"
             
-            if [ "${{ inputs.make_release }}" = "true" ]; then
+            if [[ "${{ inputs.make_release }}" == true || -n $required_susfs_version ]]; then
               GL_QUERY="$RELEASE_QUERY"
             else
               GL_QUERY="$HASH_QUERY"
@@ -308,8 +315,8 @@ jobs:
                 if [ -n "$resolved" ] && [ "$resolved" != "null" ]; then
                   echo "  ✅ Query for $key Success"
                   
-                  if [ "${{ inputs.make_release }}" = "true" ]; then
-                    extracted=$(echo "$RESPONSE" | jq -r '.data.project.repository.blobs.nodes[0].rawBlob // empty' | grep '#define SUSFS_VERSION' | awk -F'"' '{print $2}')
+                  if [[ "${{ inputs.make_release }}" == true || -n $required_susfs_version ]]; then
+                    extracted=$(jq -r '.data.project.repository.blobs.nodes[0].rawBlob // empty' <<<"$RESPONSE" | awk '$1 == "#define" && $2 == "SUSFS_VERSION" {gsub(/"/, "", $3); print $3}')
                     susfs_versions_per_key[$key]="${extracted:-unknown}"
                     echo "  ✅ $key → SUSFS_VERSION = ${extracted:-unknown}"
                   fi
@@ -335,6 +342,16 @@ jobs:
               exit 1
             fi
             
+            if [[ -n $required_susfs_version && ${susfs_versions_per_key[$key]:-unknown} != "$required_susfs_version" ]]; then
+              echo "::error::Liki4Kernel pairs KernelSU-Next $ksu_ref with SUSFS $required_susfs_version; selected $key reports ${susfs_versions_per_key[$key]:-unknown}. No kernel build will run."
+              exit 1
+            fi
+
+            if [[ -n $required_susfs_commit && $resolved != "$required_susfs_commit" ]]; then
+              echo "::error::Liki4Kernel pairs KernelSU-Next $ksu_ref with immutable SUSFS commit $required_susfs_commit; selected $key resolved to $resolved. No kernel build will run."
+              exit 1
+            fi
+
             susfs_hashes["$key"]="$resolved"
             echo "  ✅ Resolved: $key → $resolved"
           done

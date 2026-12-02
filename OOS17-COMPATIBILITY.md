@@ -39,6 +39,52 @@ The shipped module includes `HMBIRD_GKI`, `HMBIRD_OGKI`, `hmbird_enable`
 and SCX runqueue/dispatch code. Keep the OTA's vendor modules and load
 order intact; check which path the firmware actually selects on hardware.
 
+### What `.202` already ships
+
+**Source availability (2026-12-02 UTC).** The four OP13 manifests (excluding
+13s/13t) at [OnePlusOSS SM8750 `f8e50677`](https://github.com/OnePlusOSS/kernel_manifest/tree/f8e50677874c65b6da41057d2f39be7b4ef3c08a)
+point to Android 15 or 16 revisions. The public refs of the OnePlusOSS
+SM8750 common, msm-kernel and modules/devicetree repos had no matching
+17 target; the corresponding `oppo-source` SM8750 repos did not supply
+one either. This is a dated public-source check, not evidence that no OEM
+source exists anywhere. The **actual common kernel is public**: Google
+build 15863337's raw Image is identical to both shipping kernels. Missing
+vendor source affects rebuilding/changing OEM modules and board code, not
+building common from the pinned ACK or using unchanged signed modules.
+
+| Subsystem | Stock `.202` | Experimental `features` |
+| --- | --- | --- |
+| TCP congestion control | New socket uses `cubic`; selecting `bbr` on that socket succeeds. | Same; neither is the diagnostic BBRv3 backport. |
+| IPv4 TTL / IPv6 hop limit | The `ttl`/`hl` **matches** are registered. The `TTL`/`HL` **rewrite targets** are not. | Both matches and rewrite targets are registered. |
+| IP sets / IPv6 NAT | No legacy IP set protocol endpoint or `ip6tables` `nat` table. The general NAT framework is present. | IP set protocol reports v7; the IPv6 `nat` table returns hooks and entries. |
+| Queueing, tmpfs, Unicode | `fq`, `fq_codel`, tmpfs and Unicode are built in; CAKE, PIE and tmpfs POSIX ACL/xattrs are not active. | Enable the optional queue disciplines and tmpfs features by configuration; preserve the stock Unicode implementation. |
+| Containers | UTS and network namespaces are on; user/PID namespaces, System V IPC and POSIX message queues are off. | Not a complete Droidspaces port. |
+
+For the first three rows the test booted stock `3ccbdb1b` and `features`
+`775a57f7` with the **same initramfs, no modules and no NIC**. It read the
+per-socket TCP algorithm back, queried xtables extension revisions and
+the IPv6 NAT table, and requested the IP set protocol version. This tests
+the running kernel interface, not hotspot forwarding, throughput, or
+Android's choice of userspace networking backend.
+
+**Scheduler selection.** We also extracted the separate 25,165,824-byte
+`dtbo.img` from the same `.202` full OTA. Its SHA-256 matches the payload
+manifest: `82d52cce70ffdad9cdb8ca092bb7b14c7f2dd8869e305dd50c6b0ecd56a51343`.
+Only one of the six overlays (zero-based index 4, `dodge`, project 23821)
+sets `oplus,hmbird/version_type/type = "HMBIRD_OGKI"` under `&soc`; none
+sets `"HMBIRD_GKI"`. Applying overlay 4 offline to the Sun base DTB from
+`vendor_boot` produces that property. This does not identify the overlay
+selected by a particular phone's bootloader.
+
+The `oplus_bsp_sched_ext.ko` copies in the two vendor partitions are
+byte-identical. The shipped module's `init_module` looks up that device-tree
+property: the GKI branch calls `scx_init`, the OGKI branch calls
+`hmbird_minidump_init`, and an unrecognized or missing value takes neither
+branch there. A successful module load is therefore **not** evidence of an
+active SCX scheduler. Do not force a different property or transplant the
+A16 scheduler. The useful next observation on a matching, already-running
+`.202` phone is the live DT property plus scheduler state, not a write test.
+
 ## `.102` inputs and A16 comparison artifacts
 
 | Input | SHA-256 |
@@ -249,6 +295,42 @@ is available to tracing/BPF users. Removing Baseband Guard alone does not
 restore it. The next control is the unmodified networking/filesystem
 baseline built with the pinned Kleaf manifest. Do not replace stock
 modules or remove checks to mask the difference.
+
+A local **Kbuild** control disabled the optional features and guard while
+retaining the stock public signer. Its effective active config differs
+from `.202` only in `SYSTEM_TRUSTED_KEYS` and three build capability
+options (`CC_CAN_LINK`, `CC_CAN_LINK_STATIC`, `UAPI_HEADER_TEST`). Its
+Image `4668ac05` passed the baseline export/config checks, but the same
+three modules still lacked readable BTF in QEMU. This is not the pristine
+Kleaf control. Stock vmlinux BTF has 141,468 type records, this control
+141,469, and `features` 142,738. The stock and control string tables are
+byte-identical, whereas the larger `features` table also shifts split-BTF
+string references: the stock `libarc4.ko` offset for `arc4_ctx` resolves
+to `imote_queue_worker` with the `features` base. **Even a readable module
+BTF v1 header does not establish correct type names or IDs.**
+
+A second **feature-disabled Kbuild control** reproduced the stock base
+BTF without copying it into the kernel. Encoding the same first-control
+DWARF with the pinned Google `pahole` and the local encoder produced
+byte-identical output, so changing encoder alone did not fix it. The
+first control had an extra BTF array type; its temporary and final version
+objects had different banner lengths. In a separate output directory we
+kept its `.config` byte-for-byte, used the same-length (but distinctly
+branded) release suffix `-android15-8-Liki4Kernel-r37-stockctl`, and set
+`KBUILD_BUILD_USER=liki4`, `KBUILD_BUILD_HOST=r37-audit0`,
+`KBUILD_BUILD_VERSION=1`, and `KBUILD_BUILD_TIMESTAMP` to
+`Wed Jul 15 13:58:53 UTC 2026` for both objects. These were tested as a
+group, not one variable at a time.
+
+The resulting Image SHA-256 is
+`dbf5f2dd9e2ef6d08678bfb22dbefab088eef63d2d8e1faa3d2b2ae27b7ace24`.
+Its embedded 6,118,877-byte base BTF is **byte-identical** to Google
+15863337 (`369f09626d9e546d6d140abc388f1cd6f7a022d8d26798d73e7a291d43bfb2c2`).
+The 9,450 export rows still match; the four original modules all loaded
+and exposed BTF in the same QEMU check (4/4, previously 1/4). This
+establishes a local comparison baseline for testing one feature group at
+a time. It does **not** change the results for either existing feature
+Image or establish Android/hardware compatibility.
 
 To repeat these checks locally, point `ACK_SRC` at the pinned common tree,
 `ACK_OUT` at an arm64 build with `usr/include` and `usr/gen_init_cpio`,

@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-if [[ $# != 4 || ( $1 != smoke && $1 != btf ) ]]; then
-  echo "Usage: $0 {smoke|btf} Image extracted-system-module-directory new-serial-log" >&2
+if [[ $# != 4 || ( $1 != smoke && $1 != btf && $1 != ksun ) ]]; then
+  echo "Usage: $0 {smoke|btf|ksun} Image extracted-system-module-directory new-serial-log" >&2
   exit 2
 fi
 mode=$1
@@ -43,6 +43,9 @@ tr -d '\r' < "$log" > serial.txt
 if [[ $mode == smoke ]]; then
   grep '^OP13-' serial.txt
   grep -qx OP13-SMOKE-PASSED serial.txt
+elif [[ $mode == ksun ]]; then
+  grep '^OP13-' serial.txt
+  grep -qx OP13-KSUN-SUSFS-PASSED serial.txt
 else
   grep '^BTF-' serial.txt
   grep -qx BTF-PROBE-DONE serial.txt

@@ -1,0 +1,225 @@
+import gzip
+import hashlib
+import importlib.util
+import os
+import ssl
+import struct
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parents[1]
+TARGET = REPO / 'experimental/oos17-6.6.118'
+VERIFY_PATH = TARGET / 'verify.py'
+PACK_BOOT = TARGET / 'pack-boot.py'
+PIN_KSUN = '4c706b5938665866ebe16944a481a7b91e3396af'
+PIN_SUSFS = '27dd26e169d1ccec7b4d48bb2d157aaa90bb18a5'
+
+KSUN_CONFIG = (
+    'CONFIG_KSU=y',
+    'CONFIG_KSU_SUSFS=y',
+    'CONFIG_KSU_SUSFS_ENABLE_LOG=y',
+    'CONFIG_KSU_SUSFS_HIDE_KSU_SUSFS_SYMBOLS=y',
+    'CONFIG_KSU_SUSFS_OPEN_REDIRECT=y',
+    'CONFIG_KSU_SUSFS_PRIORITY_UID_FILTER=y',
+    'CONFIG_KSU_SUSFS_SPOOF_CMDLINE_OR_BOOTCONFIG=y',
+    'CONFIG_KSU_SUSFS_SPOOF_UNAME=y',
+    'CONFIG_KSU_SUSFS_SUS_KSTAT=y',
+    'CONFIG_KSU_SUSFS_SUS_MAP=y',
+    'CONFIG_KSU_SUSFS_SUS_MOUNT=y',
+    'CONFIG_KSU_SUSFS_SUS_PATH=y',
+)
+
+
+def load_verify():
+    spec = importlib.util.spec_from_file_location('oos17_verify', VERIFY_PATH)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def synthetic_image(config_text, release=b'6.6.118-android15-8-Liki4Kernel-4k'):
+    pem = (TARGET / 'gki-module-signer.pem').read_text()
+    der = ssl.PEM_cert_to_DER_cert(pem)
+    body = bytearray(b'\0' * 4096)
+    body[56:60] = b'ARMd'
+    banner = b'Linux version ' + release + b' (builder@example) #1\n'
+    body[256:256 + len(banner)] = banner
+    blob = b'IKCFG_ST' + gzip.compress(config_text.encode()) + b'IKCFG_ED'
+    body[1024:1024 + len(blob)] = blob
+    body[3072:3072 + len(der)] = der
+    return bytes(body)
+
+
+def valid_config(verify_mod, extra=(), omit=()):
+    lines = list(verify_mod.REQUIRED) + list(KSUN_CONFIG) + [
+        'CONFIG_CC_VERSION_TEXT="clang version 18.0.0 r510928"',
+    ] + list(extra)
+    return '\n'.join(line for line in lines if line not in omit) + '\n'
+
+
+def symvers_file(directory, verify_mod, rows=('0x00000000\talpha\tvmlinux\tEXPORT_SYMBOL\tcore',)):
+    path = Path(directory) / 'Module.symvers'
+    data = ('\n'.join(rows) + '\n').encode()
+    path.write_bytes(data)
+    lines = data.splitlines()
+    verify_mod.SYMVERS = hashlib.sha256(b'\n'.join(sorted(lines)) + b'\n').hexdigest()
+    return path
+
+
+class VerifyKsunSusfsTest(unittest.TestCase):
+    def setUp(self):
+        self.verify_mod = load_verify()
+
+    def run_verify(self, config):
+        with tempfile.TemporaryDirectory() as td:
+            image = Path(td) / 'Image'
+            image.write_bytes(synthetic_image(config))
+            symvers = symvers_file(td, self.verify_mod)
+            self.verify_mod.verify(image, symvers, 'ksun-susfs', Path(td) / 'kernel.config')
+
+    def test_valid_ksun_susfs_image_passes(self):
+        self.run_verify(valid_config(self.verify_mod))
+
+    def test_baseline_rejects_kernelSU(self):
+        config = '\n'.join(list(self.verify_mod.REQUIRED) + [
+            'CONFIG_CC_VERSION_TEXT="clang version 18.0.0 r510928"',
+            'CONFIG_KSU=y',
+        ]) + '\n'
+        with tempfile.TemporaryDirectory() as td:
+            image = Path(td) / 'Image'
+            image.write_bytes(synthetic_image(config, release=b'6.6.118-android15-8'))
+            symvers = symvers_file(td, self.verify_mod)
+            with self.assertRaisesRegex(ValueError, 'unexpected KernelSU'):
+                self.verify_mod.verify(image, symvers, 'baseline', None)
+
+    def test_missing_ksu_or_priority_uid_filter_fails(self):
+        for missing in ('CONFIG_KSU=y', 'CONFIG_KSU_SUSFS_PRIORITY_UID_FILTER=y'):
+            with self.subTest(missing=missing):
+                with self.assertRaisesRegex(ValueError, 'missing effective config'):
+                    self.run_verify(valid_config(self.verify_mod, omit=(missing,)))
+
+    def test_baseline_disabled_bbg_and_bbr3_are_rejected(self):
+        forbidden = ('CONFIG_NTSYNC=y', 'CONFIG_BBG=y', 'CONFIG_TCP_CONG_BBR3=y')
+        for option in forbidden:
+            with self.subTest(option=option):
+                with self.assertRaises(ValueError):
+                    self.run_verify(valid_config(self.verify_mod, extra=(option,)))
+
+
+BOOT_HDR = struct.Struct('<8s9I1536sI')
+
+
+def make_stock_boot(path, total_size, kernel=b'old-kernel', os_version=0x0F010202,
+                    cmdline=b'androidboot.hardware=qcom testcmd=1', header_version=4,
+                    ramdisk_size=0):
+    header_size = 1584
+    cmd = cmdline + b'\0' * (1536 - len(cmdline))
+    hdr = BOOT_HDR.pack(b'ANDROID!', len(kernel), ramdisk_size, os_version, header_size,
+                        0, 0, 0, 0, header_version, cmd, 4096)
+    data = bytearray(total_size)
+    data[:len(hdr)] = hdr
+    data[4096:4096 + len(kernel)] = kernel
+    avb0 = 4096 + ((len(kernel) + 4095) // 4096) * 4096
+    data[avb0:avb0 + 4] = b'AVB0'
+    data[-64:-60] = b'AVBf'
+    path.write_bytes(data)
+    return bytes(data)
+
+
+def parse_v4_header(data):
+    fields = BOOT_HDR.unpack(data[:BOOT_HDR.size])
+    return {
+        'magic': fields[0], 'kernel_size': fields[1], 'ramdisk_size': fields[2],
+        'os_version': fields[3], 'header_size': fields[4], 'header_version': fields[9],
+        'cmdline': fields[10].split(b'\0', 1)[0], 'signature_size': fields[11],
+    }
+
+
+class PackBootTest(unittest.TestCase):
+    def run_pack(self, stock, image, out):
+        return subprocess.run(['python3', str(PACK_BOOT), str(stock), str(image), str(out)],
+                              text=True, capture_output=True)
+
+    def test_repacks_v4_boot_and_strips_stale_avb_records(self):
+        with tempfile.TemporaryDirectory() as td:
+            stock = Path(td) / 'stock.img'
+            image = Path(td) / 'Image'
+            out = Path(td) / 'out.img'
+            original = make_stock_boot(stock, 96 * 1024 * 1024)
+            replacement = b'NEW-KSUN-IMAGE' * 517
+            image.write_bytes(replacement)
+            result = self.run_pack(stock, image, out)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            data = out.read_bytes()
+            self.assertEqual(len(data), len(original))
+            hdr = parse_v4_header(data)
+            self.assertEqual(hdr['magic'], b'ANDROID!')
+            self.assertEqual(hdr['header_version'], 4)
+            self.assertEqual(hdr['header_size'], 1584)
+            self.assertEqual(hdr['ramdisk_size'], 0)
+            self.assertEqual(hdr['signature_size'], 0)
+            self.assertEqual(hdr['os_version'], 0x0F010202)
+            self.assertEqual(hdr['cmdline'], b'androidboot.hardware=qcom testcmd=1')
+            self.assertEqual(hdr['kernel_size'], len(replacement))
+            self.assertEqual(data[4096:4096 + len(replacement)], replacement)
+            outside = data[:4096] + data[4096 + len(replacement):]
+            self.assertNotIn(b'AVB0', outside)
+            self.assertNotIn(b'AVBf', outside)
+
+    def test_rejects_non_v4_ramdisk_and_oversized_image(self):
+        with tempfile.TemporaryDirectory() as td:
+            stock = Path(td) / 'stock.img'
+            image = Path(td) / 'Image'
+            out = Path(td) / 'out.img'
+            make_stock_boot(stock, 16384, header_version=3)
+            image.write_bytes(b'x')
+            self.assertNotEqual(self.run_pack(stock, image, out).returncode, 0)
+            make_stock_boot(stock, 16384, ramdisk_size=1)
+            self.assertNotEqual(self.run_pack(stock, image, out).returncode, 0)
+            make_stock_boot(stock, 8192)
+            image.write_bytes(b'x' * 8192)
+            self.assertNotEqual(self.run_pack(stock, image, out).returncode, 0)
+
+
+class PipelineStaticTest(unittest.TestCase):
+    def test_workflow_exposes_and_uses_ksun_susfs_profile(self):
+        text = (REPO / '.github/workflows/oos17-baseline.yml').read_text()
+        self.assertIn('ksun-susfs', text)
+        self.assertIn('apply-ksun-susfs.sh', text)
+        self.assertIn('ksun-susfs.fragment', text)
+        self.assertIn('--profile "$PROFILE"', text)
+        self.assertIn('pack-ak3.sh', text)
+        self.assertIn('Liki4Kernel_OP13_A17_202_android15-6.6.118_KSUN_33355_SuSFS_v2.4.0.zip', text)
+
+    def test_apply_script_pins_and_zero_reject_integration(self):
+        text = (TARGET / 'apply-ksun-susfs.sh').read_text()
+        for needle in (PIN_KSUN, PIN_SUSFS, 'f693c13d195ca1cd99865a3990393aae76ea4e577d17ca4bb8c81b14c5b10784',
+                       'd886c2647981a3afe92e2200feb43f2e644675235786fae6e6c2309605e247ad',
+                       'patches/ksun-33355-susfs-v2.4.0.patch', '--fuzz=0', '--fuzz=1',
+                       'CFLAGS_exec.o += -DKSU_NO_PREINIT', 's/DKSU_VERSION=11998/DKSU_VERSION=33355/'):
+            self.assertIn(needle, text)
+
+    def test_fragment_contains_only_effective_ksu_config_lines(self):
+        lines = (TARGET / 'ksun-susfs.fragment').read_text().splitlines()
+        self.assertEqual(set(lines), set(KSUN_CONFIG))
+        self.assertEqual(len(lines), len(KSUN_CONFIG))
+
+    def test_qemu_ksun_probe_and_packaging_scripts_exist(self):
+        qemu = (TARGET / 'qemu/ksun-init.c').read_text()
+        run = (TARGET / 'qemu/run.sh').read_text()
+        ak3 = (TARGET / 'pack-ak3.sh').read_text()
+        self.assertIn('CMD_SUSFS_SHOW_VERSION', qemu)
+        self.assertIn('0xDEADBEEF', qemu)
+        self.assertIn('0xFAFAFAFA', qemu)
+        self.assertIn('OP13-KSUN-SUSFS-PASSED', qemu)
+        self.assertIn('{smoke|btf|ksun}', run)
+        self.assertIn('OP13-KSUN-SUSFS-PASSED', run)
+        self.assertIn('e1e9dce98430c5c6f231f7094a8c7f4ecaf50948', ak3)
+        self.assertIn('OP13-6.6.118_A17_202.txt', ak3)
+        self.assertIn('zipfile', ak3)
+
+
+if __name__ == '__main__':
+    unittest.main()

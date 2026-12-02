@@ -10,6 +10,7 @@ from pathlib import Path
 
 CERT = "35378257571909317a22f1a71edd672034b86e877874699cea1d317205353d6e"
 FEATURES = Path(__file__).with_name("features.fragment")
+KSUN_SUSFS = Path(__file__).with_name("ksun-susfs.fragment")
 # All 9,450 official Module.symvers rows, including provider, GPL and namespace.
 # Sorting tolerates link order differences but not additions, omissions or edits.
 SYMVERS = "f52ef636c4986508550735a5e29b872268179d0623ec0a687ca9a0038a38a2bf"
@@ -49,12 +50,14 @@ def verify(image, symvers, profile="baseline", config_out=None):
         raise ValueError("missing embedded kernel config")
     config = gzip.decompress(b"\x1f\x8b" + tail.split(b"IKCFG_ED", 1)[0]).decode()
     required = set(REQUIRED)
-    if profile != "baseline":
+    if profile == "ksun-susfs":
+        required.update(KSUN_SUSFS.read_text().splitlines())
+    elif profile != "baseline":
         required.update(FEATURES.read_text().splitlines())
-    else:
+    if profile in ("baseline", "ksun-susfs"):
         active = {k for k, v in re.findall(r"^(CONFIG_\w+)=([ym])$", config, re.M)}
         if active.intersection(BASELINE_DISABLED):
-            raise ValueError("feature options enabled in stock baseline")
+            raise ValueError("feature options enabled in stock-like profile")
     if profile == "features-bbr3":
         required.update(FEATURES.with_name("bbr3.fragment").read_text().splitlines())
     elif re.search(r"^CONFIG_TCP_CONG_BBR3=[ym]$", config, re.M):
@@ -63,6 +66,8 @@ def verify(image, symvers, profile="baseline", config_out=None):
         required.update(FEATURES.with_name("guard.fragment").read_text().splitlines())
     elif "CONFIG_BBG=y" in config.splitlines():
         raise ValueError("unexpected Baseband Guard in non-guard profile")
+    if profile != "ksun-susfs" and "CONFIG_KSU=y" in config.splitlines():
+        raise ValueError("unexpected KernelSU in non-ksun profile")
     missing = required - set(config.splitlines())
     if missing:
         raise ValueError("missing effective config: " + ", ".join(sorted(missing)))
@@ -87,7 +92,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("image", type=Path)
     parser.add_argument("symvers", type=Path)
-    parser.add_argument("--profile", choices=("baseline", "features", "features-guard", "features-bbr3"), default="baseline")
+    parser.add_argument("--profile", choices=("baseline", "features", "features-guard", "features-bbr3", "ksun-susfs"), default="baseline")
     parser.add_argument("--config-out", type=Path)
     args = parser.parse_args()
     try:

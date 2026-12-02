@@ -63,7 +63,7 @@ on:
       android15-6_6_susfs_branch_or_commit:
         description: 'Enter SusFS Branch or commit hash for android15-6.6'
         type: string
-        default: 'ebf876ee4ec4761989b30bc9d545d8e2b85c2270'
+        default: '27dd26e169d1ccec7b4d48bb2d157aaa90bb18a5'
   workflow_call:
     inputs:
       make_release:
@@ -115,7 +115,7 @@ on:
         description: 'Enter SusFS Branch or commit hash for android15-6.6'
         required: false
         type: string
-        default: 'ebf876ee4ec4761989b30bc9d545d8e2b85c2270'
+        default: '27dd26e169d1ccec7b4d48bb2d157aaa90bb18a5'
 
 jobs:
   set-op-model:
@@ -262,7 +262,7 @@ jobs:
           GITLAB_PROJECT_PATH="simonpunk/susfs4ksu"
           
           declare -A default_branches=(
-            ["android15-6.6"]="ebf876ee4ec4761989b30bc9d545d8e2b85c2270"
+            ["android15-6.6"]="27dd26e169d1ccec7b4d48bb2d157aaa90bb18a5"
           )
           
           declare -A user_inputs=(
@@ -283,8 +283,8 @@ jobs:
           required_susfs_version=''
           required_susfs_commit=''
           if [[ $ksu_type == KSUN && $ksu_ref == v3.4.2 ]]; then
-            required_susfs_version=v2.3.0
-            required_susfs_commit=ebf876ee4ec4761989b30bc9d545d8e2b85c2270
+            required_susfs_version=v2.4.0
+            required_susfs_commit=27dd26e169d1ccec7b4d48bb2d157aaa90bb18a5
           fi
 
           for key in "${active_keys[@]}"; do

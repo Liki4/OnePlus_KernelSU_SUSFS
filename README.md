@@ -36,19 +36,18 @@ KernelSU-Next release discovery is dynamic only while a workflow run is planned:
 
 For KernelSU-Next releases, both official Manager APKs (standard and spoofed) are downloaded from the same upstream release and checked against their published SHA-256 digests. As of 2026-12-02, the verified stable release is `v3.4.2`, manager version code `33355`, commit `4c706b5938665866ebe16944a481a7b91e3396af`. This policy is not retroactive to the already published `r1` release. OxygenOS 17 is not enabled as a KernelSU-Next stable release target.
 
-**OOS 15/16 compatibility target:** pair `33355` with upstream
-SUSFS `v2.3.0` rather than backporting the `v2.4.0` integration. The build
-pins SUSFS to immutable commit `ebf876ee4ec4761989b30bc9d545d8e2b85c2270`,
-a pre-preinit `v2.3.0` commit whose Android 15 / 6.6 base patch matches the
-`33355` file set. The `v2.4.0` patch is incompatible because it requires two
-preinit files absent from `33355`.
+**OOS 15/16 compatibility target:** pair KernelSU-Next `33355` with
+upstream SUSFS `v2.4.0`, pinned to immutable commit
+`27dd26e169d1ccec7b4d48bb2d157aaa90bb18a5`. The kernel-side integration uses
+the verbatim upstream `v2.4.0` Android 15 / 6.6 patch with
+`-DKSU_NO_PREINIT` added for `fs/exec.c`, because `33355` predates the newer
+preinit hook architecture.
 
-KernelSU-Next `33355` predates the newer preinit hook architecture expected
-by parts of WildKernels' generic `v2.3.0` repair patchset. The build therefore
-keeps the upstream patchset and adds only three repo-local compatibility
-patches for `init.c`, `setuid_hook.c`, and `dispatch.c`. The complete KSUN-side
-patch chain has been rehearsed without unresolved rejects; it still requires a
-CI kernel compile before being treated as a validated release.
+The KernelSU-Next-side integration is a single repo-local zero-reject direct
+patch, `patches/ksun-33355-susfs-v2.4.0.patch`, rather than a chain of
+versioned compatibility repairs. It ports the non-preinit upstream SUSFS
+`v2.4.0` KernelSU integration onto pristine `33355` and has been locally
+compile-checked for the Android 15 / 6.6 target.
 
 ## Features
 

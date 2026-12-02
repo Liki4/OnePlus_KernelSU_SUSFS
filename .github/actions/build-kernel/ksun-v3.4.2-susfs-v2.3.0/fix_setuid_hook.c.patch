@@ -1,5 +1,13 @@
 --- a/kernel/hook/setuid_hook.c
 +++ b/kernel/hook/setuid_hook.c
+@@ -10,6 +10,7 @@
+ #include <linux/types.h>
+ #include <linux/uaccess.h>
+ #include <linux/uidgid.h>
++#include <linux/workqueue.h>
+ #include <linux/susfs_def.h>
+ #include "selinux/selinux.h"
+
 @@ -20,40 +20,104 @@
  #include "manager/manager_identity.h"
  #include "infra/seccomp_cache.h"

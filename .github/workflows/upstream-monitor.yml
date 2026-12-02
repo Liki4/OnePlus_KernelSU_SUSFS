@@ -32,9 +32,18 @@ jobs:
       change_summary: ${{ steps.monitor.outputs.change_summary }}
       kernel_source_summary: ${{ steps.monitor.outputs.kernel_source_summary }}
       is_initial: ${{ steps.monitor.outputs.is_initial }}
+      ksu_options: ${{ steps.monitor.outputs.ksu_options }}
     env:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
     steps:
+      - name: Checkout release resolver
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            scripts/ksun_release.py
+          sparse-checkout-cone-mode: false
+
       - name: Load previous upstream state
         shell: bash
         run: |
@@ -67,6 +76,7 @@ jobs:
           import urllib.parse
           import urllib.request
           from datetime import datetime, timezone
+          from scripts.ksun_release import resolve
           from pathlib import Path
 
           GITHUB_TOKEN = os.environ.get('GH_TOKEN', '')
@@ -187,7 +197,8 @@ jobs:
                   'version': note,
               })
 
-          add_github('kernelsu_next_dev', 'KernelSU-Next/KernelSU-Next', 'dev', PATCH_CATEGORY)
+          pin = resolve()
+          tracked.append(dict(key='kernelsu_next_release', category=PATCH_CATEGORY, source='KernelSU-Next/KernelSU-Next@'+pin['tag'], sha=pin['sha'], version=pin['tag']))
           susfs_sha, susfs_version = gitlab_susfs()
           tracked.append({
               'key': 'susfs_gki_android15_6_6',
@@ -252,10 +263,22 @@ jobs:
           for item in tracked:
               key = item['key']
               old = previous.get(key, {})
-              changed = (not is_initial) and bool(old) and old.get('sha') != item['sha']
-              status = 'initial' if is_initial else ('changed' if changed else ('new' if not old else 'unchanged'))
+              compare_old = old
+              migrating_ksun = False
+              if key == 'kernelsu_next_release' and not old and previous.get('kernelsu_next_dev'):
+                  compare_old = previous['kernelsu_next_dev']
+                  migrating_ksun = True
+              if key == 'kernelsu_next_release':
+                  changed = (not is_initial) and bool(compare_old) and (
+                      migrating_ksun
+                      or compare_old.get('sha') != item['sha']
+                      or compare_old.get('version') != item['version']
+                  )
+              else:
+                  changed = (not is_initial) and bool(old) and old.get('sha') != item['sha']
+              status = 'initial' if is_initial else ('changed' if changed else ('new' if not compare_old else 'unchanged'))
               if changed:
-                  row = format_change(item, old)
+                  row = format_change(item, compare_old)
                   if item['category'] == PATCH_CATEGORY:
                       patch_changed_rows.append(row)
                   else:
@@ -334,6 +357,7 @@ jobs:
               fh.write(f"kernel_source_changes_found={'true' if kernel_source_changes_found else 'false'}\n")
               fh.write(f"should_build={'true' if should_build else 'false'}\n")
               fh.write(f"is_initial={'true' if is_initial else 'false'}\n")
+              fh.write('ksu_options=' + json.dumps([dict(type='ksun', hash=pin['tag'], expected_sha=pin['sha'])], separators=(',', ':')) + '\n')
               fh.write('change_summary<<EOF\n')
               fh.write(summary + '\n')
               fh.write('EOF\n')
@@ -364,7 +388,7 @@ jobs:
     with:
       make_release: true
       op_model: 'A15+16'
-      ksu_options: '[{"type":"ksun","hash":"dev"}]'
+      ksu_options: ${{ needs.monitor.outputs.ksu_options }}
       optimize_level: 'O2'
       mlgo: true
       clean_build: false

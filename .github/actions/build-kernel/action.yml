@@ -822,11 +822,9 @@ runs:
         cd "$KERNEL_PLATFORM_FOLDER"
         echo "Adding KernelSU Next..."
         KSU_INPUT="${{ inputs.ksu_branch_or_hash }}"
-        if [ -z "$KSU_INPUT" ]; then
-          curl --fail --location --proto '=https' -LSs "https://raw.githubusercontent.com/KernelSU-Next/KernelSU-Next/next/kernel/setup.sh" | bash -
-        else
-          curl --fail --location --proto '=https' -LSs "https://raw.githubusercontent.com/KernelSU-Next/KernelSU-Next/next/kernel/setup.sh" | bash -s "$KSU_INPUT"
-        fi
+        [[ "$KSU_INPUT" =~ ^[0-9a-f]{40}$ ]] || { echo 'KernelSU-Next requires an immutable commit SHA' >&2; exit 1; }
+        curl --fail --location --proto '=https' -LSs "https://raw.githubusercontent.com/KernelSU-Next/KernelSU-Next/$KSU_INPUT/kernel/setup.sh" | bash -s -- "$KSU_INPUT"
+        [[ $(git -C KernelSU-Next rev-parse HEAD) == "$KSU_INPUT" ]] || { echo 'KernelSU-Next checkout mismatch' >&2; exit 1; }
         git submodule update --init --recursive
         cd KernelSU-Next/kernel
         

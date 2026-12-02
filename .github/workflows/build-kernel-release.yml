@@ -27,10 +27,10 @@ on:
           - OP13-6.6.30
         default: A15+16
       ksu_options:
-        description: 'Enter KernelSU build json'
+        description: 'Enter one KernelSU build JSON object array; KSUN uses release or an immutable stable tag'
         required: true
         type: string
-        default: '[{"type":"ksun","hash":"dev"}]'
+        default: '[{"type":"ksun","hash":"release"}]'
       optimize_level:
         description: "Compiler optimization level"
         required: true
@@ -77,10 +77,10 @@ on:
         type: string
         default: 'A15+16'
       ksu_options:
-        description: 'Enter KernelSU build json'
+        description: 'Enter one KernelSU build JSON object array; KSUN uses release or an immutable stable tag'
         required: false
         type: string
-        default: '[{"type":"ksun","hash":"dev"}]'
+        default: '[{"type":"ksun","hash":"release"}]'
       optimize_level:
         description: 'Compiler optimization level'
         required: false
@@ -127,6 +127,7 @@ jobs:
       susfs_hash_android15_6_6:  ${{ steps.set-matrix.outputs.susfs_hash_android15_6_6 }}
       ksu_resolved_hash:    ${{ steps.set-matrix.outputs.ksu_resolved_hash }}
       ksu_options_normalized: ${{ steps.set-matrix.outputs.ksu_options_normalized }}
+      ksun_release: ${{ steps.set-matrix.outputs.ksun_release }}
       susfs_base_version: ${{ steps.set-matrix.outputs.susfs_base_version }}
     env:
       GH_TOKEN: ${{ github.token }}
@@ -137,23 +138,41 @@ jobs:
         with:
           sparse-checkout: |
             configs/
+            scripts/ksun_release.py
           sparse-checkout-cone-mode: false
 
       - name: 🔍 Generate build matrix
         id: set-matrix
         shell: bash
+        env:
+          KSU_OPTIONS_RAW: ${{ inputs.ksu_options }}
         run: |
           set -euo pipefail
           echo "::group::Matrix generation"
           
           input="${{ inputs.op_model }}"
-          ksu_options_raw='${{ inputs.ksu_options }}'
-          if ! ksu_options_normalized=$(echo "$ksu_options_raw" | jq -c 'map(if .type then .type |= ascii_upcase | if .hash == null then if .type == "KSUN" then .hash = "dev" elif .type == "KSU" then .hash = "main" else .hash end else . end else error("No type found") end)' 2>&1); then
+          if ! ksu_options_normalized=$(jq -c '
+            if (type != "array") or (length != 1) then error("exactly one KernelSU option is required") else . end
+            | if .[0].type == null then error("No type found") else . end
+            | .[0].type |= ascii_upcase
+            | if .[0].type != "KSUN" and .[0].type != "KSU" then error("type must be KSUN or KSU") else . end
+            | if .[0].hash == null then .[0].hash = (if .[0].type == "KSUN" then "release" else "main" end) else . end
+            | if .[0].type == "KSU" and (.[0].hash | test("^[A-Za-z0-9][A-Za-z0-9._/-]*$") | not) then error("invalid classic KernelSU ref") else . end
+          ' <<<"$KSU_OPTIONS_RAW" 2>&1); then
             echo "::error::ksu_options validation failed: $ksu_options_normalized"
             exit 1
           fi
-          
-          echo "ksu_options_normalized=$ksu_options_normalized" >> $GITHUB_OUTPUT
+
+          if [[ $(jq -r '.[0].type' <<<"$ksu_options_normalized") == KSUN ]]; then
+            pin=$(python3 scripts/ksun_release.py "$(jq -r '.[0].hash' <<<"$ksu_options_normalized")")
+            resolved_sha=$(jq -r .sha <<<"$pin")
+            expected=$(jq -r '.[0].expected_sha // empty' <<<"$ksu_options_normalized")
+            [[ -z $expected || $expected == "$resolved_sha" ]] || { echo 'Release tag moved since monitor snapshot' >&2; exit 1; }
+            ksu_options_normalized=$(jq -c --arg tag "$(jq -r .tag <<<"$pin")" '.[0].hash=$tag' <<<"$ksu_options_normalized")
+            echo "ksun_release=$pin" >> "$GITHUB_OUTPUT"
+          fi
+
+          echo "ksu_options_normalized=$ksu_options_normalized" >> "$GITHUB_OUTPUT"
           
           echo "[" > matrix.json
           mapfile -t all_json_files < <(find configs/ -name "*.json" -print0 | xargs -0 -n1)
@@ -226,63 +245,15 @@ jobs:
           
           echo "count=$count" >> "$GITHUB_OUTPUT"
           
-          ksu_type=$(echo "$ksu_options_normalized" | jq -r '.[0].type')
-          ksu_ref=$(echo "$ksu_options_normalized" | jq -r '.[0].hash')
-          
-          if [ "$ksu_type" == "KSUN" ]; then
-            KSU_REPO_OWNER="KernelSU-Next"
-            KSU_REPO_NAME="KernelSU-Next"
-          else
-            KSU_REPO_OWNER="tiann"
-            KSU_REPO_NAME="KernelSU"
+          ksu_type=$(jq -r '.[0].type' <<<"$ksu_options_normalized")
+          ksu_ref=$(jq -r '.[0].hash' <<<"$ksu_options_normalized")
+          if [[ $ksu_type == KSU ]]; then
+            resolved_sha=$(gh api "repos/tiann/KernelSU/commits/$(jq -rn --arg ref "$ksu_ref" '$ref|@uri')" --jq '.sha')
           fi
-          
-          HEAD_REF="refs/heads/${ksu_ref}"
-          TAG_REF="refs/tags/${ksu_ref}"
-          
-          QUERY='query($owner: String!, $name: String!, $headRef: String!, $tagRef: String!, $objRef: String!) {
-            repository(owner: $owner, name: $name) {
-              hb: ref(qualifiedName: $headRef) { t: target { ... on Commit { o: oid } } }
-              ht: ref(qualifiedName: $tagRef) { t: target { ... on Commit { o: oid } } }
-              ho: object(expression: $objRef) { ... on Commit { o: oid } }
-            }
-          }'
-          
-          MAX_RETRIES=3
-          RETRY_COUNT=0
-          RETRY_DELAY=5 # Seconds to wait between retries
-          
-          echo "Resolving $ksu_type hash ($ksu_ref)..."
-          
-          until [ $RETRY_COUNT -ge $MAX_RETRIES ]; do
-            RESULT=$(gh api graphql -f query="$QUERY" -f owner="$KSU_REPO_OWNER" -f name="$KSU_REPO_NAME" -f headRef="$HEAD_REF" -f tagRef="$TAG_REF" -f objRef="$ksu_ref" 2>/dev/null)
-            EXIT_CODE=$?
-            
-            if [ $EXIT_CODE -eq 0 ] && [ ! -z "$RESULT" ]; then
-              echo "  ✅ API Success"
-              break
-            fi
-            
-            RETRY_COUNT=$((RETRY_COUNT + 1))
-            echo "::warning::API failed (Attempt $RETRY_COUNT/$MAX_RETRIES). Retrying in ${RETRY_DELAY}s..."
-            sleep $RETRY_DELAY
-          done
-          
-          if [ $RETRY_COUNT -eq $MAX_RETRIES ]; then
-            echo "::error::GitHub API unreachable. Cannot validate $ksu_ref"
-            exit 1
-          fi
-          
-          resolved_sha=$(echo "$RESULT" | jq -r '.data.repository | (.hb.t.o // .ht.t.o // .ho.o // "unknown")')
-          
-          if [ "$resolved_sha" == "unknown" ]; then
-            echo "::error::Ref/Hash '$ksu_ref' does not exist in $KSU_REPO_OWNER/$KSU_REPO_NAME"
-            exit 1
-          fi
-          
+          [[ $resolved_sha =~ ^[0-9a-f]{40}$ ]] || { echo "::error::Could not resolve immutable $ksu_type commit for $ksu_ref"; exit 1; }
           echo "  ✅ Resolved: $ksu_type/$ksu_ref → $resolved_sha"
           echo "ksu_resolved_hash=$resolved_sha" >> "$GITHUB_OUTPUT"
-          
+
           # Inject ksu_resolved_hash into each device in the matrix
           merged_matrix=$(echo "$merged_matrix" | jq  --arg resolved_sha "$resolved_sha" 'map(.ksu_resolved_hash = $resolved_sha)')
           
@@ -688,6 +659,17 @@ jobs:
           debug: ${{ inputs.debug }}
           github_token: ${{ secrets.GITHUB_TOKEN }}
 
+      - name: ✅ Verify KernelSU Next release version
+        if: ${{ matrix.ksu_type == 'KSUN' }}
+        shell: bash
+        env:
+          KSUN_RELEASE: ${{ needs.set-op-model.outputs.ksun_release }}
+          KSUN_ACTUAL: ${{ steps.build.outputs.ksu_version }}
+        run: |
+          set -euo pipefail
+          expected=$(jq -er '.code' <<<"$KSUN_RELEASE")
+          [[ "$KSUN_ACTUAL" == "$expected" ]] || { echo "KernelSU-Next version mismatch: built $KSUN_ACTUAL, expected $expected" >&2; exit 1; }
+
       - name: 📊 Build statistics
         id: build-stat
         if: always()
@@ -843,27 +825,6 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: 🏷️ Generate and Create New Tag
-        run: |
-          # Only search for tags starting with this SUSFS version
-          LATEST_MATCHING_TAG=$(gh api repos/$REPO_FULL_NAME/tags \
-            --jq "[.[] | select(.name | startswith(\"${SUSFS_BASE_VERSION}-r\"))] \
-                  | sort_by(.name | split(\"-r\")[1] | tonumber) \
-                  | last | .name // empty")
-          
-          if [ -z "$LATEST_MATCHING_TAG" ]; then
-            # No existing release for this version SUSFS → first release
-            NEW_TAG="${SUSFS_BASE_VERSION}-r1"
-          else
-            # Only increment the -r* suffix of the latest release for this version
-            NEW_TAG=$(echo "$LATEST_MATCHING_TAG" | awk -F'-r' '{printf "%s-r%d", $1, $2+1}')
-          fi
-          
-          echo "New tag: $NEW_TAG"
-          echo "NEW_TAG=${NEW_TAG}" >> $GITHUB_ENV
-          git tag $NEW_TAG
-          git push origin $NEW_TAG
-
       - name: 📥 Download Artifacts
         uses: actions/download-artifact@v8
         with:
@@ -872,14 +833,19 @@ jobs:
           skip-decompress: true
 
       - name: Download KSUN Manager
-        uses: nullptr-t-oss/composite_actions/fetch_ksu_manager@main
+        shell: bash
         if: ${{ fromJSON(needs.set-op-model.outputs.ksu_options_normalized)[0].type  == 'KSUN' }}
-        with:
-          ksu-type: ksun
-          dist-dir: ./downloaded-artifacts
-          commit-hash: ${{ needs.set-op-model.outputs.ksu_resolved_hash }}
-          github-token: ${{ secrets.GITHUB_TOKEN }}
-        continue-on-error: true
+        env:
+          KSUN_RELEASE: ${{ needs.set-op-model.outputs.ksun_release }}
+        run: |
+          set -euo pipefail
+          tag=$(jq -er .tag <<<"$KSUN_RELEASE")
+          for dst in ksun.apk ksun_spoofed.apk; do
+            name=$(jq -er --arg k "$dst" '.assets[$k].name' <<<"$KSUN_RELEASE")
+            digest=$(jq -er --arg k "$dst" '.assets[$k].sha256' <<<"$KSUN_RELEASE")
+            gh release download "$tag" -R KernelSU-Next/KernelSU-Next --pattern "$name" --output "downloaded-artifacts/$dst"
+            printf '%s  %s\n' "$digest" "downloaded-artifacts/$dst" | sha256sum --check --status
+          done
 
       - name: Download KSU Manager
         uses: nullptr-t-oss/composite_actions/fetch_ksu_manager@main
@@ -1060,7 +1026,7 @@ jobs:
           ksu_display=$(ksu_display_value "$ksu_ref" "$ksu_resolved_hash")
           if [ "$ksu_type" == "KSUN" ]; then
             cat << EOF >> release_notes.md
-          | **KernelSU Next Branch** | \`$ksu_display\` |
+          | **KernelSU Next Release** | \`$ksu_display\` |
           | **KernelSU Next Version** | \`$ksu_ver_global\` |
           EOF
           elif [ "$ksu_type" == "KSU" ]; then
@@ -1242,6 +1208,28 @@ jobs:
           
           echo "--- Final Release Notes ---"
           cat release_notes.md
+
+      - name: 🏷️ Generate and Create New Tag
+        run: |
+          # Only search for tags starting with this SUSFS version
+          LATEST_MATCHING_TAG=$(gh api repos/$REPO_FULL_NAME/tags \
+            --jq "[.[] | select(.name | startswith(\"${SUSFS_BASE_VERSION}-r\"))] \
+                  | sort_by(.name | split(\"-r\")[1] | tonumber) \
+                  | last | .name // empty")
+
+          if [ -z "$LATEST_MATCHING_TAG" ]; then
+            # No existing release for this version SUSFS → first release
+            NEW_TAG="${SUSFS_BASE_VERSION}-r1"
+          else
+            # Only increment the -r* suffix of the latest release for this version
+            NEW_TAG=$(echo "$LATEST_MATCHING_TAG" | awk -F'-r' '{printf "%s-r%d", $1, $2+1}')
+          fi
+
+          echo "New tag: $NEW_TAG"
+          echo "NEW_TAG=${NEW_TAG}" >> $GITHUB_ENV
+          git tag $NEW_TAG
+          git push origin $NEW_TAG
+
 
       - name: 🚀 Create GitHub Release
         run: |

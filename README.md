@@ -25,6 +25,12 @@ Future OnePlus kernel updates are added as **new pinned entries** rather than mo
 - KernelSU-Next, SUSFS, WildKernels kernel patches, and Baseband Guard changes automatically rebuild all pinned targets.
 - OnePlusOSS kernel source changes, including newly published OnePlus 13 branches, open a `new-kernel-source` issue with the exact new SHAs or branch names so a new pinned config and manifest can be added deliberately.
 
+## KernelSU-Next stable release pinning
+
+KernelSU-Next release discovery is dynamic only while a workflow run is planned: the upstream monitor resolves the latest published stable upstream release once, then passes that concrete tag and expected commit SHA into the build. The build itself uses only the immutable 40-character commit SHA; it never consumes `dev`, another moving branch, or a prerelease, and it fails if the release tag no longer points at the monitored snapshot. Classic KernelSU remains available as the alternative KSU option.
+
+For KernelSU-Next releases, both official Manager APKs (standard and spoofed) are downloaded from the same upstream release and checked against their published SHA-256 digests. As of 2026-12-02, the verified stable release is `v3.4.2`, manager version code `33355`, commit `4c706b5938665866ebe16944a481a7b91e3396af`. This policy is not retroactive to the already published `r1` release. OxygenOS 17 is not enabled as a KernelSU-Next stable release target.
+
 ## Features
 
 - KernelSU or KernelSU-Next

@@ -1,7 +1,7 @@
 # Liki4Kernel Upstream Status
 
-Last checked: **2026-12-01 16:05:54 UTC**
-Monitor run: [46686994565](https://github.com/Liki4/OnePlus_KernelSU_SUSFS/actions/runs/46686994565)
+Last checked: **2026-12-02 00:07:20 UTC**
+Monitor run: [46776014607](https://github.com/Liki4/OnePlus_KernelSU_SUSFS/actions/runs/46776014607)
 
 | Category | Upstream | Ref/source | Short SHA | Version / note | Status |
 |----------|----------|------------|-----------|----------------|--------|
@@ -13,6 +13,6 @@ Monitor run: [46686994565](https://github.com/Liki4/OnePlus_KernelSU_SUSFS/actio
 | kernel_source | `OnePlusOSS/android_kernel_modules_and_devicetree_oneplus_sm8750` | `oneplus/sm8750_b_16.0.0_oneplus_13` | `d50b305f7da9` | `oneplus/sm8750_b_16.0.0_oneplus_13` | unchanged |
 | kernel_source | `OnePlusOSS/android_kernel_common_oneplus_sm8750` | `oneplus/sm8750_v_15.0.0_oneplus_13_global` | `aabe047d52d1` | `6.6.89` | unchanged |
 | kernel_source | `OnePlusOSS/android_kernel_modules_and_devicetree_oneplus_sm8750` | `oneplus/sm8750_v_15.0.0_oneplus_13_global` | `94abfbeabb2b` | `oneplus/sm8750_v_15.0.0_oneplus_13_global` | unchanged |
-| kernel_source | `OnePlusOSS/android_kernel_common_oneplus_sm8750` | `branches-containing-oneplus_13` | `62d4d74eb5e1` | `oneplus/sm8750_b_16.0.0_oneplus_13,oneplus/sm8750_b_16.0.0_oneplus_13s,oneplus/sm8750_b_16.0.0_oneplus_13t,oneplus/sm8750_v_15.0.0_oneplus_13,oneplus/sm8750_...` | new |
+| kernel_source | `OnePlusOSS/android_kernel_common_oneplus_sm8750` | `branches-containing-oneplus_13` | `62d4d74eb5e1` | `oneplus/sm8750_b_16.0.0_oneplus_13,oneplus/sm8750_b_16.0.0_oneplus_13s,oneplus/sm8750_b_16.0.0_oneplus_13t,oneplus/sm8750_v_15.0.0_oneplus_13,oneplus/sm8750_...` | unchanged |
 
 This page is updated automatically by the `Upstream Monitor & Auto-Build` workflow.

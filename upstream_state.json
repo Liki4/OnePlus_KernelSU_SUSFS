@@ -1,5 +1,5 @@
 {
-  "checked_at": "2026-12-01 16:05:54 UTC",
+  "checked_at": "2026-12-02 00:07:20 UTC",
   "repository": "Liki4/OnePlus_KernelSU_SUSFS",
   "upstreams": {
     "baseband_guard": {
@@ -48,7 +48,7 @@
       "category": "kernel_source",
       "sha": "62d4d74eb5e1bcfa4e6a26d79442c624ea9a13e772bd601407b10c4e469ce540",
       "source": "OnePlusOSS/android_kernel_common_oneplus_sm8750@branches-containing-oneplus_13",
-      "status": "new",
+      "status": "unchanged",
       "version": "oneplus/sm8750_b_16.0.0_oneplus_13,oneplus/sm8750_b_16.0.0_oneplus_13s,oneplus/sm8750_b_16.0.0_oneplus_13t,oneplus/sm8750_v_15.0.0_oneplus_13,oneplus/sm8750_v_15.0.0_oneplus_13_global,oneplus/sm8750_v_15.0.2_oneplus_13s,oneplus/sm8750_v_15.0.2_oneplus_13t"
     },
     "susfs_gki_android15_6_6": {

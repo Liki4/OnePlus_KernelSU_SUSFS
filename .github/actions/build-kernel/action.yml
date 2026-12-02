@@ -1042,6 +1042,10 @@ runs:
                 patch -p1 --forward < "$FIX_PATCH"
                 rm -f "$rej_path"
               done
+              if [ "$KSUVER" = "33355" ] && [ "$susfs_version" = "v2.3.0" ]; then
+                echo "Patching 33355 sucompat compatibility cleanup"
+                patch -p1 --forward < "$COMPAT_FIX_DIR/fix_sucompat_cleanup.patch"
+              fi
               for required_patch in overwrite_hook_mode.patch ksu_toolkit.patch; do
                 if [ ! -f "$SUSFS_FIX_DIR/$required_patch" ]; then
                   echo "::error::Required SUSFS fix patch missing: $SUSFS_FIX_DIR/$required_patch"

@@ -5,3 +5,8 @@
 *.Identifier
 *.orig
 *.rej
+
+# User-provided stock firmware, not kernel source or release assets.
+/*.img
+/firmware/
+/artifacts/

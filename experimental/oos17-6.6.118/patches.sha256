@@ -1,0 +1,4 @@
+a3aadf7762ad4f050b98a0182cbd774bafe784581e1c636d7380d51f06c2e9e1  common/ntsync/ntsync_compat_android15-6.6.patch
+3f43fff167ecbfdd4ef01321db41e042e33db01b2c645c7d8e01bb4abf1ccdd3  common/ntsync/ntsync_base.patch
+b1d39b1469a7cfb4ce800cba6e21526b99985791e981d57c49c5db1b003008b6  common/bbrv3/0001-net-tcp-backport-BBRv3-to-android15-6.6.patch
+b73e2b64820342c4bb2063d4e59c7742c7b271d7d92b3521d3125fe112afab97  oneplus/0001-misc-oplus-sdp-900ma.patch

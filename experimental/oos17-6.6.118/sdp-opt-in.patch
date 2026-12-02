@@ -1,0 +1,30 @@
+--- a/drivers/misc/oplus_sdp_900ma.c
++++ b/drivers/misc/oplus_sdp_900ma.c
+@@ -127,2 +127,2 @@
+- *     oplus_sdp_900ma=0      disable, leave the device tree untouched
+- *     oplus_sdp_900ma=1      enabled (default)
++ *     oplus_sdp_900ma=0      disabled (default)
++ *     oplus_sdp_900ma=1      explicitly enable on a suitable port
+@@ -183,4 +183,1 @@
+- * Enabled unless the cmdline says otherwise.  A plain bool would start out
+- * false and stay false when nobody passes oplus_sdp_900ma=, which is exactly
+- * how this is meant to be used - built in and forgotten.  __setup() cannot
+- * carry that default by itself.
++ * Preserve the original power limits unless explicitly requested at boot.
+@@ -195,1 +192,1 @@
+-static bool oplus_sdp_900ma = true;
++static bool oplus_sdp_900ma;
+@@ -209,1 +206,1 @@
+-	oplus_sdp_900ma = !(str && str[0] == '0');
++	oplus_sdp_900ma = str && !strcmp(str, "1");
+@@ -565,1 +562,1 @@
+-		oplus_sdp_900ma ? "enabled" : "disabled by oplus_sdp_900ma=0",
++		oplus_sdp_900ma ? "enabled" : "disabled",
+--- a/drivers/misc/Kconfig
++++ b/drivers/misc/Kconfig
+@@ -625,3 +625,2 @@
+-	  This is on by default - no cmdline parameter is needed, and the code
+-	  still defaults to enabled if CONFIG_* is set but nothing is passed.
+-	  Boot with "oplus_sdp_900ma=0" to leave the device tree alone.
++	  This leaves the stock device tree untouched by default.
++	  Boot with "oplus_sdp_900ma=1" to opt in on a suitable port.

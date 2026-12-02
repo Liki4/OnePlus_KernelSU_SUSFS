@@ -1,4 +1,4 @@
-"""Verify a non-flashable OP13 17.0.0.102 baseline against Google build 15863337."""
+"""Verify an experimental OP13 OOS 17 Image against Google build 15863337."""
 
 import argparse
 import gzip
@@ -9,35 +9,65 @@ from pathlib import Path
 
 
 CERT = "35378257571909317a22f1a71edd672034b86e877874699cea1d317205353d6e"
+FEATURES = Path(__file__).with_name("features.fragment")
 # All 9,450 official Module.symvers rows, including provider, GPL and namespace.
 # Sorting tolerates link order differences but not additions, omissions or edits.
 SYMVERS = "f52ef636c4986508550735a5e29b872268179d0623ec0a687ca9a0038a38a2bf"
 REQUIRED = (
     "CONFIG_ARM64_4K_PAGES=y",
+    "CONFIG_ANDROID_VENDOR_HOOKS=y",
     "CONFIG_CFI_CLANG=y",
+    "CONFIG_DEBUG_INFO_BTF=y",
+    "CONFIG_DEBUG_INFO_BTF_MODULES=y",
     "CONFIG_CLANG_VERSION=180000",
     "CONFIG_LTO_NONE=y",
     "CONFIG_MODVERSIONS=y",
     "CONFIG_MODULE_SIG=y",
+    "CONFIG_MODULE_SIG_ALL=y",
     "CONFIG_MODULE_SIG_PROTECT=y",
+    "CONFIG_RFKILL=m",
+    "CONFIG_CRYPTO_LIB_ARC4=m",
+    "CONFIG_SECURITY_SELINUX=y",
     "CONFIG_SYSTEM_TRUSTED_KEYRING=y",
     "CONFIG_TRIM_UNUSED_KSYMS=y",
 )
+BASELINE_DISABLED = (
+    "CONFIG_IP_SET", "CONFIG_IP6_NF_NAT", "CONFIG_NET_SCH_CAKE", "CONFIG_NET_SCH_PIE",
+    "CONFIG_NTSYNC", "CONFIG_OPLUS_SDP_900MA", "CONFIG_TMPFS_XATTR", "CONFIG_TMPFS_POSIX_ACL",
+)
 
 
-def verify(image, symvers):
+def verify(image, symvers, profile="baseline", config_out=None):
     binary = image.read_bytes()
     releases = set(re.findall(rb"Linux version ([0-9][^\s\x00]{1,127}) \(", binary))
+    release = next(iter(releases), b"")
     if (binary[56:60] != b"ARMd" or len(releases) != 1 or
-            not re.fullmatch(rb"6\.6\.118-android15-8(?:[-+][^\s]*)?", releases.pop())):
+            not re.fullmatch(rb"6\.6\.118-android15-8(?:[-+][^\s]*)?", release)):
         raise ValueError("not a 6.6.118-android15-8 arm64 Image")
     tail = binary.partition(b"IKCFG_ST\x1f\x8b")[2]
     if not tail or b"IKCFG_ED" not in tail:
         raise ValueError("missing embedded kernel config")
     config = gzip.decompress(b"\x1f\x8b" + tail.split(b"IKCFG_ED", 1)[0]).decode()
-    missing = set(REQUIRED) - set(config.splitlines())
+    required = set(REQUIRED)
+    if profile != "baseline":
+        required.update(FEATURES.read_text().splitlines())
+    else:
+        active = {k for k, v in re.findall(r"^(CONFIG_\w+)=([ym])$", config, re.M)}
+        if active.intersection(BASELINE_DISABLED):
+            raise ValueError("feature options enabled in stock baseline")
+    if profile == "features-bbr3":
+        required.update(FEATURES.with_name("bbr3.fragment").read_text().splitlines())
+    elif re.search(r"^CONFIG_TCP_CONG_BBR3=[ym]$", config, re.M):
+        raise ValueError("unexpected BBRv3 in the stock-networking profile")
+    if profile == "features-guard":
+        required.update(FEATURES.with_name("guard.fragment").read_text().splitlines())
+    elif "CONFIG_BBG=y" in config.splitlines():
+        raise ValueError("unexpected Baseband Guard in non-guard profile")
+    missing = required - set(config.splitlines())
     if missing:
         raise ValueError("missing effective config: " + ", ".join(sorted(missing)))
+    if profile != "baseline" and not release.endswith(b"-Liki4Kernel-4k"):
+        raise ValueError("missing Liki4Kernel branding or 4K release suffix")
     if not re.search(r'^CONFIG_CC_VERSION_TEXT="[^"\n]*r510928\b', config, re.M):
         raise ValueError("expected clang r510928")
     pem = Path(__file__).with_name("gki-module-signer.pem").read_text()
@@ -48,15 +78,19 @@ def verify(image, symvers):
     fingerprint = hashlib.sha256(b"\n".join(sorted(lines)) + b"\n").hexdigest()
     if fingerprint != SYMVERS:
         raise ValueError(f"export table differs from build 15863337 ({fingerprint})")
-    print(f"arm64 4K, config, stock GKI public certificate and {len(lines)} export rows match")
+    if config_out is not None:
+        config_out.write_text(config)
+    print(f"{profile}: arm64 4K, config, stock GKI public certificate and {len(lines)} export rows match")
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("image", type=Path)
     parser.add_argument("symvers", type=Path)
+    parser.add_argument("--profile", choices=("baseline", "features", "features-guard", "features-bbr3"), default="baseline")
+    parser.add_argument("--config-out", type=Path)
     args = parser.parse_args()
     try:
-        verify(args.image, args.symvers)
+        verify(args.image, args.symvers, args.profile, args.config_out)
     except (ValueError, OSError) as exc:
-        parser.exit(1, f"baseline verification failed: {exc}\n")
+        parser.exit(1, f"{args.profile} verification failed: {exc}\n")

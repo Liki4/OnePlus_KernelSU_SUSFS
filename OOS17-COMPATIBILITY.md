@@ -3,20 +3,43 @@
 **Verdict: do not reuse the A16 ZIP as an OOS 17 release.** Its installer
 accepts the stock boot version, but the reference system modules are not
 all ABI-compatible. The independent A17 baseline is experimental, not a
-supported flash target. The supplied
-images are identified by the owner as CPH2653_17.0.0.102. Results apply to
-these images; they do not establish compatibility with a later OTA.
+supported flash target. The original three images were supplied as
+CPH2653_17.0.0.102; the `.202` findings below use a separate verified OTA.
 
 | Global OTA (CPH2653) | Evidence | Support |
 | --- | --- | --- |
 | `17.0.0.102(EX01)` | Stock boot, vendor boot and vendor DLKM inspected; Google build 15863337 matches the boot kernel byte for byte. | Experimental reference; no device boot test. |
-| `17.0.1.202(EX01)` | [OnePlus rollout announcement (IN/GLO)](https://community.oneplus.com/thread/2261370158842904579). No GLO partition images verified here yet. | Next target; kernel version, source revision, and module compatibility not assumed. |
+| `17.0.1.202(EX01)` | Verified all four images against the OTA manifest; the kernel matches `.102`. All 96 system modules match Google build 15863337 by name and SHA-256. | `features-guard` booted a QEMU initramfs and loaded four original modules. No Android or physical device test. |
 
-For `.202`, compare `boot.img` first, then `vendor_boot.img`,
-`vendor_dlkm.img` and `system_dlkm.img` from the **same GLO OTA**. If only
-the boot kernel matches `.102`, reuse its common-source pin but verify
-the new module set separately. If the kernel differs, identify its build
-before pinning a target; do not change the `.102` reference in place.
+For [`.202` GLO](https://community.oneplus.com/thread/2261370158842904579),
+the vendor update service identifies the target as `CPH2653_11.H.08_3080_202611130254`.
+The payload metadata received by byte range matches the service's SHA-256
+(`5b4e93c9f047dc763c300213e48c0dd64373405e7c6e7b66a644e73bc364bf20`).
+All four extracted images match their manifest target hashes; no whole-ZIP
+checksum is claimed. The `boot.img` partitions differ, but their embedded
+kernel Images are byte-identical. When the actual `.202` system modules
+are compared against the published A16 ZIP, `bluetooth.ko` has one
+mismatched kernel import CRC and `tls.ko` has fourteen. This is a static
+module incompatibility, not a measured boot failure.
+
+### `.202` vendor and system module check
+
+The `.202` `vendor_boot`, `vendor_dlkm` and `system_dlkm` images contain
+519, 467 and 96 module paths respectively (712 distinct module binaries).
+Of 6,217 distinct versioned imports, 3,904 resolve by name and CRC against
+stock vmlinux and the remaining 2,313 against providers in the supplied
+module set. This checks neither load order nor runtime semantics.
+The two vendor partitions use 3,275 stock kernel exports, including
+`__tracepoint_android_vh_mm_get_zone_mark` (`0xb74f2db0`), required by
+`oplus_bsp_zram_opt.ko` and **absent** from the A16 release. In particular,
+the older `.102` result (3,269 vendor-used exports all matched) does not
+carry over. The `.202` scheduler module imports `register_scx_sched_gki_ops`
+from `sched-walt.ko`; this does not establish equivalence to the A16 patch.
+The shipped module includes `HMBIRD_GKI`, `HMBIRD_OGKI`, `hmbird_enable`
+and SCX runqueue/dispatch code. Keep the OTA's vendor modules and load
+order intact; check which path the firmware actually selects on hardware.
+
+## `.102` inputs and A16 comparison artifacts
 
 | Input | SHA-256 |
 | --- | --- |
@@ -128,10 +151,126 @@ it does not copy a private key, replace system modules or relax module checks.
 
 The [verifier](experimental/oos17-6.6.118/verify.py) checks selected effective
 config settings, the embedded public certificate and all 9,450 official
-`Module.symvers` rows, including provider, export class and namespace. Only
-`Image`, `kernel_aarch64_Module.symvers` and checksums are uploaded, after
-those checks pass. There is no installer, root feature stack or Release.
+`Module.symvers` rows, including provider, export class and namespace.
+`Image`, `kernel_aarch64_Module.symvers`, the effective `kernel.config`
+and checksums are uploaded only after those checks pass. There is no
+installer or Release.
 Passing this gate is a prerequisite for adapting patches, not proof of boot.
+
+Choose `baseline` to retain stock functionality, or `features` for the
+pinned experimental `.202` series. The latter applies NTSync and
+SDP support. It enables CAKE/PIE/FQ-PIE,
+TTL/HL, IP sets, IPv6 NAT and tmpfs ACL/xattrs. The `.202` SDP adaptation
+leaves stock current limits unchanged unless explicitly enabled on a
+suitable port. A stock Image must fail the feature-profile config gate.
+The NTSync backport does not relabel `/dev/ntsync` as a GPU device or set
+world-write permissions. Access from Android apps needs an explicit device
+node policy; testing ioctls as the VM's PID 1 does not establish app access.
+
+Keep stock Unicode normalization. Running the r37 normalizer with the
+actual Unicode 12.1 tables for `A` + U+200B + `B`, the stock length API
+and cursor agree on two output bytes in both NFDI and NFDICF modes.
+With the upstream `unicode_bypass_fix_6.1+.patch`, `utf8nlen()` still
+reports two but `utf8byte()` emits five in NFDI. Compiling this change
+successfully does not make it safe for an existing casefold filesystem.
+
+The separate `features-bbr3` diagnostic profile applies the BBRv3 patch;
+`features` does not even apply its source changes and keeps stock BBR.
+Comparing `pahole` output for stock Image BTF and patched arm64
+`tcp_input.o` DWARF, `rate_sample` grows from 72 to 88 bytes. The two
+`tcp_skb_cb` send timestamps narrow from 64 to 32 bits despite the struct
+staying 48 bytes. `__GENKSYMS__` branches can hide these differences from
+CRC checks. This is not proof of a specific runtime failure, but it
+disqualifies that backport from the stock-layout profile.
+The optional `features-guard` profile adds Baseband Guard commit
+`48d9fdea643bcb41d204541400e9d8656b97a54f` after the original LSMs
+without replacing SELinux or enabling boot/recovery write protection.
+Its r37 adapter resolves each block device live instead of permanently
+caching device numbers, checks for NULL on lookup, and rate-limits denial
+logs without copying command-line arguments into the kernel log.
+The A16 Fengchi patch, CPU/toolchain tuning, Droidspaces
+and the root/hiding stack are not in this feature profile. It is not a
+full-feature OOS 17 release.
+
+### Locally linked `.202` candidates
+
+This was a local arm64 Kbuild link of `Image` and `modules` from the pinned
+source, not a GitHub Kleaf run. Inputs included `.202` IKCONFIG, clang
+r510928, pahole 1.25, and the official `abi_symbollist.raw` (SHA-256
+`f5e0b0e62e82c6e2e9b26e41ea745fc36a98320af05af07909d68bedff5bc3e3`).
+The build signs with its own key and also trusts the public stock signer;
+different build keys and timestamps can yield different Image bytes.
+
+| `features` output | SHA-256 |
+| --- | --- |
+| `Image` (37,411,328 bytes, `6.6.118-android15-8-Liki4Kernel-4k`) | `775a57f7639f91d9c6d96ae5ad94f55dc6319ff419467e88b0c6e1a0a1e44993` |
+| `Module.symvers` | `49c001544aa6be9dc33c96c47da79717094161dfafca04e2c43aeba258d35ac0` |
+| Embedded effective config | `0845a9a989ad18fa2a3ca7c5ca04d1fce8a778ade5e747f16983a9beff75beef` |
+
+All 9,450 export records in `Module.symvers` are byte-identical to the
+Google artifact. Independently decoding the candidate Image yields the
+same 9,098 vmlinux export names and CRCs as stock. The BTF declarations
+of `tcp_sock`, `tcp_skb_cb` and `rate_sample` match stock. All 96 actual
+`.202` system module CMS signatures verify against the stock certificate
+in this Image. The OTA vendor modules have not been loaded on a device;
+none of these checks exercise Android boot, scheduler selection or hardware.
+
+The separately linked `features-guard` Image is also 37,411,328 bytes
+(SHA-256 `170a9d2ed4d088c7477c6bf86c39f284c5a0f5bdb8afe52fe96d704610f3153a`).
+Its effective config SHA-256 is
+`a6caa69cbebe05e39d0e1d174a64a2b2fdfaeaf7e31ec90ec8fee890e296d47a`.
+Its 9,450 `Module.symvers` rows are again byte-identical to stock; all
+9,098 vmlinux export names and CRCs were independently decoded from this
+Image and matched. `System.map` contains the `__lsm_baseband_guard`
+descriptor and the permission hook. The older local Images prefixed
+`5d63fecf` and `56bc716b` predate the NTSync device policy correction;
+they are superseded.
+
+### QEMU and boot packaging
+
+On QEMU 10.0.13 AArch64 `virt` (TCG, no phone, host block devices or
+network), the `features-guard` kernel reached a small initramfs, reported
+`baseband_guard` in the active LSM list, registered NTSync (`10:258`),
+created and read a semaphore, and round-tripped a tmpfs xattr. Stock BBR
+was available; SDP 900 mA was disabled. The original `.202` `libarc4`,
+`rfkill`, `bluetooth` and `tls` modules all loaded via `finit_module`
+without force flags. This does not exercise Bluetooth hardware, TLS
+traffic, Android userspace or Baseband Guard enforcement.
+
+**Known module BTF regression:** a second QEMU test used the same initramfs
+and signed `.ko` files on the stock and `features-guard` Images. All four
+modules loaded on both. On stock all four exposed readable BTF v1 headers
+in `/sys/kernel/btf/`; on **both** `features` and `features-guard` only
+`libarc4` did. `rfkill`, `bluetooth` and `tls` did not. The guard
+candidate logged a module BTF mismatch.
+Both kernels have the stock `CONFIG_MODULE_ALLOW_BTF_MISMATCH=y`; this is
+not a signature or CRC failure. Do not assume module type information
+is available to tracing/BPF users. Removing Baseband Guard alone does not
+restore it. The next control is the unmodified networking/filesystem
+baseline built with the pinned Kleaf manifest. Do not replace stock
+modules or remove checks to mask the difference.
+
+To repeat these checks locally, point `ACK_SRC` at the pinned common tree,
+`ACK_OUT` at an arm64 build with `usr/include` and `usr/gen_init_cpio`,
+and `CLANG` at clang-r510928. Use the extracted `.202` system module
+directory, not rebuilt modules. Each command takes a **new** serial log
+path; the BTF check returns nonzero if a module loads without its metadata.
+
+```bash
+probe=experimental/oos17-6.6.118/qemu/run.sh
+bash "$probe" smoke "$GUARD_IMAGE" "$SYSTEM_MODULES" qemu-smoke.log
+bash "$probe" btf "$STOCK_IMAGE" "$SYSTEM_MODULES" qemu-btf-stock.log
+bash "$probe" btf "$GUARD_IMAGE" "$SYSTEM_MODULES" qemu-btf-guard.log
+```
+
+The actual `.202` `boot.img` is 96 MiB. Its v4 header has no ramdisk
+and declares zero signature bytes, **but the kernel is not the last
+payload**. A 16 KiB region after the page-aligned kernel contains two
+`AVB0` records: their salted SHA-256 descriptors match the stock boot
+prefix and `generic_kernel` respectively. The outer AVB hash descriptor
+covers both the prefix and that region (36,823,040 bytes). A patched
+Image fits in the partition, but retaining the old records would attest
+the wrong bytes. No boot image, signature, or installer was generated.
 
 ## Admission criteria
 

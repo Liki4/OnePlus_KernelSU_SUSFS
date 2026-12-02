@@ -36,26 +36,19 @@ KernelSU-Next release discovery is dynamic only while a workflow run is planned:
 
 For KernelSU-Next releases, both official Manager APKs (standard and spoofed) are downloaded from the same upstream release and checked against their published SHA-256 digests. As of 2026-12-02, the verified stable release is `v3.4.2`, manager version code `33355`, commit `4c706b5938665866ebe16944a481a7b91e3396af`. This policy is not retroactive to the already published `r1` release. OxygenOS 17 is not enabled as a KernelSU-Next stable release target.
 
-**OOS 15/16 compatibility target (not released):** pair `33355` with upstream
-SUSFS `2.3.0` rather than backporting the `2.4.0` integration. The
-[official `v3.4.2` release](https://github.com/KernelSU-Next/KernelSU-Next/releases/tag/v3.4.2)
-ships `android15-6.6_susfs_guard_lkm.ko` (`v2.3.0-gki`, SHA-256
-`d05c38daab46794674aba334c0054292044a491e7056fa79eca5c8dd815e1059`).
-It is a loadable module, not the built-in driver in the five `r1` ZIPs.
-Against each published `r1` Image, 90 of its 96 global undefined symbols
-are exported by the Image; it has no per-symbol CRC entries to compare.
-This is a static check on the old Images, not a load test of a `33355`
-candidate. Do not advertise or bundle it as validated on these targets.
+**OOS 15/16 compatibility target:** pair `33355` with upstream
+SUSFS `v2.3.0` rather than backporting the `v2.4.0` integration. The build
+pins SUSFS to immutable commit `ebf876ee4ec4761989b30bc9d545d8e2b85c2270`,
+a pre-preinit `v2.3.0` commit whose Android 15 / 6.6 base patch matches the
+`33355` file set. The `v2.4.0` patch is incompatible because it requires two
+preinit files absent from `33355`.
 
-For the built-in alternative, all 28 files expected by the Android 15 /
-6.6 `2.3.0` base patch exist in `33355`. The `2.4.0` patch instead needs
-two preinit files that are absent. The WildKernels `2.3.0` adapter cites
-`33388`; the 28 input files checked for that revision are byte-identical
-in `33355`. This makes `2.3.0` a candidate, not a build result: upstream
-has multiple commits with the same version string, and the complete
-patch set and resulting kernel have not been validated. Keep upstream
-sources unmodified; the active build workflow has not yet been switched
-over.
+KernelSU-Next `33355` predates the newer preinit hook architecture expected
+by parts of WildKernels' generic `v2.3.0` repair patchset. The build therefore
+keeps the upstream patchset and adds only three repo-local compatibility
+patches for `init.c`, `setuid_hook.c`, and `dispatch.c`. The complete KSUN-side
+patch chain has been rehearsed without unresolved rejects; it still requires a
+CI kernel compile before being treated as a validated release.
 
 ## Features
 

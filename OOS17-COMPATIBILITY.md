@@ -1,6 +1,9 @@
 # OnePlus 13 GLO: OOS 17 compatibility investigation
 
-**Status: static comparison only, not a supported flash target.** The supplied
+**Verdict: do not reuse the A16 ZIP as an OOS 17 release.** Its installer
+accepts the stock boot version, but the reference system modules are not
+all ABI-compatible. The independent A17 baseline is experimental, not a
+supported flash target. The supplied
 images are identified by the owner as CPH2653_17.0.0.102. Results apply to
 these images and the single CI artifact below, not to later OTAs.
 
@@ -54,11 +57,64 @@ them with the module imports. For module-to-module providers, read the
 CRC values at the ELF `__crc_*` symbols. This checks **named exports**,
 not whether a four-byte value appears somewhere in an Image.
 
-The ten outstanding imports are two `arc4_*` and eight `rfkill_*` symbols.
+The ten imports outside the supplied partitions are two `arc4_*` and eight `rfkill_*` symbols.
 Stock `vendor_dlkm/lib/modules/modules.dep` references
 `/system/lib/modules/libarc4.ko` and `/system/lib/modules/rfkill.ko`.
 The same OTA's `system_dlkm.img` is the next input needed to verify those
-providers and check the system modules' own imports.
+providers on the actual device, not just in Google's reference distribution.
+
+## Why the A16 ZIP is not a drop-in replacement
+
+Google's [release 37](https://android.googlesource.com/kernel/common/+/refs/tags/android15-6.6-2026-01_r37)
+points to [build 15863337, kernel_aarch64](https://ci.android.com/builds/submitted/15863337/kernel_aarch64/latest).
+Its `Image` is **byte-identical** to the kernel extracted from this OTA's
+boot partition (SHA-256 `3ccbdb1b4bd1c8610b4d6fd987ea9247ca95b43c0ddd21d3e51de771607bad24`).
+The embedded kernel, not the entire phone firmware, is the same.
+
+- The A16 ZIP's actual `do_check_boot_version` function passes with the
+  supplied boot file as input: both releases parse as `6.6.118-android15`.
+  It does not test any module. With modversions, the kernel itself ignores
+  the release prefix in `vermagic` for modules carrying CRCs; a different
+  `uname` alone is not the cause of the incompatibility.
+- Of the **9,098 stock vmlinux exports**, 94 names are missing and 19 other
+  names have different CRCs in the tested A16 binary. These fall outside
+  the previously tested set of 3,269 vendor imports.
+- The Google system DLKM staging archive (SHA-256
+  `77064e14da1b8dc2c50353053bd36a2498bf35916bc1c1da55faa2df1b342c98`)
+  contains 96 distinct modules. They import 1,427 distinct stock vmlinux
+  symbols. Of those imports, 15 have different CRCs on A16: one used by
+  `bluetooth.ko` and 14 used by `tls.ko`. If this OTA ships those modules
+  unchanged, they cannot load on the tested A16 Image under normal modversion
+  checks. This does **not** prove that the phone would fail to boot.
+- Google's `libarc4.ko` and `rfkill.ko` supply all ten outstanding vendor
+  imports at the required CRCs. Their detached module signatures both
+  verify with the certificate extracted from stock boot; neither verifies
+  with the sole X.509 certificate found in the A16 Image. Signature
+  verification and loader policy are distinct: this test is not a device
+  load failure. The baseline keeps protection on and trusts the original
+  **public** module signer in addition to its build key.
+- Source-only trials used WildKernels patches at `70c394f16d82b0f85a4f07617630d82dde6d203c`
+  against the exact Google common commit. The A16 Fengchi patch failed
+  (59 failed hunks and 39 skipped files); it expects OnePlus-specific
+  source that is not in pristine ACK. BBRv3, the NTSync pair in build order,
+  and SDP 900 mA applied in isolated trees. Applying a diff is not a compile
+  or runtime test. No A16 patch is enabled in the baseline.
+
+## Experimental build
+
+[`oos17-baseline.yml`](.github/workflows/oos17-baseline.yml) is manual-only,
+with read-only repository permissions. It uses Google's original
+[`manifest_15863337.xml`](experimental/oos17-6.6.118/manifest_15863337.xml)
+(33 projects pinned to full SHAs), the 4K Kleaf target and clang r510928.
+It adds the public r37 module certificate via `CONFIG_SYSTEM_TRUSTED_KEYS`;
+it does not copy a private key, replace system modules or relax module checks.
+
+The [verifier](experimental/oos17-6.6.118/verify.py) checks selected effective
+config settings, the embedded public certificate and all 9,450 official
+`Module.symvers` rows, including provider, export class and namespace. Only
+`Image`, `kernel_aarch64_Module.symvers` and checksums are uploaded, after
+those checks pass. There is no installer, root feature stack or Release.
+Passing this gate is a prerequisite for adapting patches, not proof of boot.
 
 ## Admission criteria
 
@@ -70,7 +126,7 @@ providers and check the system modules' own imports.
    to the supplied boot Image before changing compiler, scheduler, or other
    features. Record the effective `.config` and `Module.symvers` from the
    build, rather than relying on its version string.
-3. Include the stock system modules in the comparison. Check export
+3. Include the OTA's actual `system_dlkm.img` in the comparison. Check export
    namespaces, signature policy and the module load lists; CRC equality
    alone does not validate these, struct semantics, or scheduler behavior.
 4. Verify boot and actual module loading on the matching OTA with a recovery

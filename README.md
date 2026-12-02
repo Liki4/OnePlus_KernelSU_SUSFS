@@ -14,7 +14,9 @@ Every target is pinned to an exact kernel version and exact OnePlusOSS commit SH
 | `OP13-CPH-6.6.56` | OOS 15 global | 6.6.56 | `cec4a1056a32` | `de0016ff6d2b` | `oneplus_13_global_6.6.56_v.xml` |
 | `OP13-6.6.30` | OOS 15 | 6.6.30 | `f9c1a38fe1bf` | `1fdb1a2da147` | `oneplus_13_6.6.30_v.xml` |
 
-Only the five pinned OxygenOS configurations above are in scope.
+Only the five pinned configurations above are published. For the OP13 GLO
+17.0.0.102 experimental baseline and why the A16 ZIP is not a drop-in
+replacement, see [OOS 17 compatibility](OOS17-COMPATIBILITY.md).
 
 ## Pinning policy
 

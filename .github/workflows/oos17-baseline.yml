@@ -1,0 +1,69 @@
+name: OOS 17 stock ABI baseline (not flashable)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  baseline:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    env:
+      TARGET: experimental/oos17-6.6.118
+      REPO_REV: 38d2fe11b9df521727fcca23c9dac086ce8378d3
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+
+      - name: Sync Google build 15863337 from its frozen manifest
+        shell: bash
+        run: |
+          set -euo pipefail
+          manifest="$GITHUB_WORKSPACE/$TARGET/manifest_15863337.xml"
+          echo "b72b737069e5678b7cccf3c6bc5650f7dfec28e2c88d7da54b59432e1d63b0e7  $manifest" | sha256sum -c -
+          curl -fLsS --retry 3 "https://raw.githubusercontent.com/GerritCodeReview/git-repo/$REPO_REV/repo" -o "$RUNNER_TEMP/repo"
+          echo "6cba294d6218bbd4a1500598207b3979c752c7a122aef9429e4d7fef688833b5  $RUNNER_TEMP/repo" | sha256sum -c -
+          mkdir "$RUNNER_TEMP/ack"
+          cd "$RUNNER_TEMP/ack"
+          git config --global user.name 'Liki4Kernel CI'
+          git config --global user.email 'kernel-ci@users.noreply.github.com'
+          python3 "$RUNNER_TEMP/repo" init --standalone-manifest -u "file://$manifest" \
+            --repo-rev=v2.58 --depth=1 --no-use-superproject --no-clone-bundle
+          test "$(git -C .repo/repo rev-parse HEAD)" = "$REPO_REV"
+          python3 "$RUNNER_TEMP/repo" sync -c --no-tags --no-clone-bundle --fail-fast -j4
+          test "$(git -C common rev-parse HEAD)" = c4127a25dcf3c8923daffa62632816f6acf0e135
+
+      - name: Build arm64 4K with the stock GKI module signer trusted
+        shell: bash
+        run: |
+          set -euo pipefail
+          target="$GITHUB_WORKSPACE/$TARGET"
+          cd "$RUNNER_TEMP/ack"
+          cp "$target/gki-module-signer.pem" common/certs/op13-r37.pem
+          printf '%s\n' 'CONFIG_SYSTEM_TRUSTED_KEYS="certs/op13-r37.pem"' > common/op13-r37.fragment
+          printf '\nexports_files(["op13-r37.fragment"])\n' >> common/BUILD.bazel
+          tools/bazel run --jobs=4 --make_jobs=4 --config=android_ci --lto=none \
+            --repo_manifest="$PWD:$target/manifest_15863337.xml" \
+            --defconfig_fragment=//common:op13-r37.fragment //common:kernel_aarch64_abi_dist \
+            -- --dist_dir="$RUNNER_TEMP/r37-dist" --flat
+
+      - name: Check effective config, signing certificate and full export table
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/r37-dist"
+          python3 "$GITHUB_WORKSPACE/$TARGET/verify.py" Image kernel_aarch64_Module.symvers
+          sha256sum Image kernel_aarch64_Module.symvers > SHA256SUMS
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: experimental-CPH2653_17.0.0.102-GKI-6.6.118-baseline
+          path: |
+            ${{ runner.temp }}/r37-dist/Image
+            ${{ runner.temp }}/r37-dist/kernel_aarch64_Module.symvers
+            ${{ runner.temp }}/r37-dist/SHA256SUMS
+          retention-days: 7
+          if-no-files-found: error

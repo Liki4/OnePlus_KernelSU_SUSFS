@@ -5,7 +5,18 @@ accepts the stock boot version, but the reference system modules are not
 all ABI-compatible. The independent A17 baseline is experimental, not a
 supported flash target. The supplied
 images are identified by the owner as CPH2653_17.0.0.102. Results apply to
-these images and the single CI artifact below, not to later OTAs.
+these images; they do not establish compatibility with a later OTA.
+
+| Global OTA (CPH2653) | Evidence | Support |
+| --- | --- | --- |
+| `17.0.0.102(EX01)` | Stock boot, vendor boot and vendor DLKM inspected; Google build 15863337 matches the boot kernel byte for byte. | Experimental reference; no device boot test. |
+| `17.0.1.202(EX01)` | [OnePlus rollout announcement (IN/GLO)](https://community.oneplus.com/thread/2261370158842904579). No GLO partition images verified here yet. | Next target; kernel version, source revision, and module compatibility not assumed. |
+
+For `.202`, compare `boot.img` first, then `vendor_boot.img`,
+`vendor_dlkm.img` and `system_dlkm.img` from the **same GLO OTA**. If only
+the boot kernel matches `.102`, reuse its common-source pin but verify
+the new module set separately. If the kernel differs, identify its build
+before pinning a target; do not change the `.102` reference in place.
 
 | Input | SHA-256 |
 | --- | --- |
@@ -13,6 +24,12 @@ these images and the single CI artifact below, not to later OTAs.
 | `vendor_boot.img` | `ba81b50a633cfc4b7a720110d32e5db8735d5b48fefbaddda2790aee67d86b8b` |
 | `vendor_dlkm.img` | `05fe7fb056f1b5e9da7f410a8406336857db4292371c1653e733b59c7d3dc8d4` |
 | A16 6.6.118 AnyKernel ZIP ([CI artifact 15511855557](https://github.com/Liki4/OnePlus_KernelSU_SUSFS/actions/runs/46686451502/artifacts/15511855557)) | `99c85726cfef8eee42c4450297fde9e247509b4afc892af562e40b8de5b172ed` |
+| A16 6.6.118 AnyKernel ZIP ([published v2.4.0-r1](https://github.com/Liki4/OnePlus_KernelSU_SUSFS/releases/tag/v2.4.0-r1)) | `eb3b044f5ac76330744cd4418f5008b7879c0593c2a25c2d04357a439d12cca0` |
+
+The two A16 ZIPs differ, but all 16,450 exported symbol names and CRCs in
+their Images match between builds. The export comparison below therefore
+also applies to the published ZIP; this is not a test of its signature
+policy or of either ZIP on `.202`.
 
 ## What the device images establish
 

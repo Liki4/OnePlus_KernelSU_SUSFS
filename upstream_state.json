@@ -1,5 +1,5 @@
 {
-  "checked_at": "2026-12-02 00:07:20 UTC",
+  "checked_at": "2026-12-03 00:09:24 UTC",
   "repository": "Liki4/OnePlus_KernelSU_SUSFS",
   "upstreams": {
     "baseband_guard": {
@@ -9,12 +9,12 @@
       "status": "unchanged",
       "version": "main"
     },
-    "kernelsu_next_dev": {
+    "kernelsu_next_release": {
       "category": "patch",
-      "sha": "86be765ee431b7d209de566d1503242d154c6ff2",
-      "source": "KernelSU-Next/KernelSU-Next@dev",
-      "status": "unchanged",
-      "version": "dev"
+      "sha": "4c706b5938665866ebe16944a481a7b91e3396af",
+      "source": "KernelSU-Next/KernelSU-Next@v3.4.2",
+      "status": "changed",
+      "version": "v3.4.2"
     },
     "oneplus_a15_common": {
       "category": "kernel_source",

@@ -6,7 +6,7 @@ on:
       profile:
         type: choice
         description: Build stock-like baseline or apply the pinned .202 feature patches
-        options: [baseline, features, features-guard, features-bbr3, ksun-susfs, ksun-susfs-pie, ksun-susfs-fq-pie, ksun-susfs-tmpfs, ksun-susfs-r2-rc1, ksun-susfs-r2-ttl-hl]
+        options: [baseline, features, features-guard, features-bbr3, ksun-susfs, ksun-susfs-pie, ksun-susfs-fq-pie, ksun-susfs-tmpfs, ksun-susfs-r2-rc1, ksun-susfs-r2-ttl-hl, ksun-susfs-r2-ipset]
         default: baseline
         required: true
 
@@ -63,7 +63,7 @@ jobs:
           if [[ "$PROFILE" == ksun-susfs* ]]; then
             cat "$target/ksun-susfs.fragment" >> common/op13-r37.fragment
             r2_base=false
-            if [[ "$PROFILE" == ksun-susfs-r2-rc1 || "$PROFILE" == ksun-susfs-r2-ttl-hl ]]; then
+            if [[ "$PROFILE" == ksun-susfs-r2-rc1 || "$PROFILE" == ksun-susfs-r2-ttl-hl || "$PROFILE" == ksun-susfs-r2-ipset ]]; then
               r2_base=true
             fi
             if [[ "$PROFILE" == ksun-susfs-pie || "$PROFILE" == ksun-susfs-fq-pie || $r2_base == true ]]; then
@@ -80,6 +80,9 @@ jobs:
             fi
             if [[ "$PROFILE" == ksun-susfs-r2-ttl-hl ]]; then
               cat "$target/ttl-hl.fragment" >> common/op13-r37.fragment
+            fi
+            if [[ "$PROFILE" == ksun-susfs-r2-ipset ]]; then
+              cat "$target/ipset.fragment" >> common/op13-r37.fragment
             fi
             printf '%s\n' 'CONFIG_LOCALVERSION="-Liki4Kernel-4k"' >> common/op13-r37.fragment
           elif [[ "$PROFILE" != baseline ]]; then
@@ -118,6 +121,8 @@ jobs:
               zip_name=${zip_name%.zip}_r2-rc1.zip
             elif [[ "$PROFILE" == ksun-susfs-r2-ttl-hl ]]; then
               zip_name=${zip_name%.zip}_r2-TTL-HL_rc1.zip
+            elif [[ "$PROFILE" == ksun-susfs-r2-ipset ]]; then
+              zip_name=${zip_name%.zip}_r2-IPSET_rc1.zip
             fi
             bash "$GITHUB_WORKSPACE/$TARGET/pack-ak3.sh" Image "$zip_name" "$PROFILE"
             sha256sum "$zip_name" >> SHA256SUMS

@@ -286,6 +286,63 @@ class VerifyKsunSusfsTest(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     self.run_verify(self.r2_config(extra=(option,)), profile='ksun-susfs-r2-rc1')
 
+    def ipset_lines(self):
+        lines = [
+            line for line in (TARGET / 'features.fragment').read_text().splitlines()
+            if line.startswith(('CONFIG_IP_SET', 'CONFIG_NETFILTER_XT_SET'))
+        ]
+        return tuple('CONFIG_IP_SET_MAX=256' if line == 'CONFIG_IP_SET_MAX=65534' else line for line in lines)
+
+    def ipset_config(self, extra=(), omit=()):
+        return self.r2_config(extra=self.ipset_lines() + tuple(extra), omit=omit)
+
+    def test_valid_ksun_susfs_r2_ipset_image_passes(self):
+        self.assertEqual(len(self.ipset_lines()), 19)
+        self.run_verify(self.ipset_config(), profile='ksun-susfs-r2-ipset')
+
+    def test_ipset_profile_rejects_missing_representative_settings_or_cake(self):
+        missing_options = (
+            'CONFIG_IP_SET_BITMAP_IP=y',
+            'CONFIG_IP_SET_HASH_IP=y',
+            'CONFIG_IP_SET_LIST_SET=y',
+            'CONFIG_NETFILTER_XT_SET=y',
+            'CONFIG_NET_SCH_CAKE=y',
+        )
+        for missing in missing_options:
+            with self.subTest(missing=missing):
+                with self.assertRaises(ValueError):
+                    self.run_verify(self.ipset_config(omit=(missing,)), profile='ksun-susfs-r2-ipset')
+
+    def test_ipset_profile_rejects_wrong_initial_limit(self):
+        for wrong in ('CONFIG_IP_SET_MAX=65534', 'CONFIG_IP_SET_MAX=512'):
+            with self.subTest(wrong=wrong):
+                config = self.ipset_config(
+                    omit=('CONFIG_IP_SET_MAX=256',),
+                    extra=(wrong,),
+                )
+                with self.assertRaises(ValueError):
+                    self.run_verify(config, profile='ksun-susfs-r2-ipset')
+
+    def test_ipset_profile_rejects_unrelated_netfilter_options(self):
+        for option in (
+            'CONFIG_IP_NF_TARGET_TTL=y',
+            'CONFIG_NETFILTER_XT_TARGET_HL=y',
+            'CONFIG_IP6_NF_NAT=y',
+            'CONFIG_NETFILTER_XT_MATCH_ADDRTYPE=y',
+        ):
+            with self.subTest(option=option):
+                with self.assertRaises(ValueError):
+                    self.run_verify(self.ipset_config(extra=(option,)), profile='ksun-susfs-r2-ipset')
+
+    def test_r2_and_ttl_profiles_reject_ipset(self):
+        for profile, config in (
+            ('ksun-susfs-r2-rc1', self.r2_config(extra=('CONFIG_IP_SET=y',))),
+            ('ksun-susfs-r2-ttl-hl', self.ttl_hl_config(extra=('CONFIG_IP_SET=y',))),
+        ):
+            with self.subTest(profile=profile):
+                with self.assertRaises(ValueError):
+                    self.run_verify(config, profile=profile)
+
 
 BOOT_HDR = struct.Struct('<8s9I1536sI')
 
@@ -392,6 +449,15 @@ class PipelineStaticTest(unittest.TestCase):
     def test_ttl_hl_fragment_exact_lines(self):
         self.assertEqual((TARGET / 'ttl-hl.fragment').read_text().splitlines(),
                          ['CONFIG_IP_NF_TARGET_TTL=y', 'CONFIG_IP6_NF_TARGET_HL=y'])
+
+    def test_ipset_fragment_exact_entries_and_limit(self):
+        lines = [
+            line for line in (TARGET / 'features.fragment').read_text().splitlines()
+            if line.startswith(('CONFIG_IP_SET', 'CONFIG_NETFILTER_XT_SET'))
+        ]
+        expected = ['CONFIG_IP_SET_MAX=256' if line == 'CONFIG_IP_SET_MAX=65534' else line for line in lines]
+        self.assertEqual(len(expected), 19)
+        self.assertEqual((TARGET / 'ipset.fragment').read_text().splitlines(), expected)
 
     def test_qemu_ksun_probe_and_packaging_scripts_exist(self):
         qemu = (TARGET / 'qemu/ksun-init.c').read_text()

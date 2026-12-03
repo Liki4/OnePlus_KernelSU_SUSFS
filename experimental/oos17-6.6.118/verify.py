@@ -13,7 +13,8 @@ FEATURES = Path(__file__).with_name("features.fragment")
 KSUN_SUSFS = Path(__file__).with_name("ksun-susfs.fragment")
 R2 = "ksun-susfs-r2-rc1"
 TTL_HL = "ksun-susfs-r2-ttl-hl"
-R2_PROFILES = (R2, TTL_HL)
+IPSET = "ksun-susfs-r2-ipset"
+R2_PROFILES = (R2, TTL_HL, IPSET)
 TTL_HL_KEYS = {
     "CONFIG_IP_NF_TARGET_TTL",
     "CONFIG_IP6_NF_TARGET_HL",
@@ -95,6 +96,9 @@ def verify(image, symvers, profile="baseline", config_out=None):
         required.add("CONFIG_NET_SCH_CAKE=y")
     if profile == TTL_HL:
         required.update(key + "=y" for key in TTL_HL_KEYS)
+    if profile == IPSET:
+        ipset_options = set(FEATURES.with_name("ipset.fragment").read_text().splitlines())
+        required.update(ipset_options)
     if profile in ("baseline",) + ROOT_PROFILES:
         active = {k for k, v in re.findall(r"^(CONFIG_\w+)=([ym])$", config, re.M)}
         forbidden = set(BASELINE_DISABLED)
@@ -115,6 +119,8 @@ def verify(image, symvers, profile="baseline", config_out=None):
             forbidden.discard("CONFIG_NET_SCH_CAKE")
         if profile == TTL_HL:
             forbidden.difference_update(TTL_HL_KEYS)
+        if profile == IPSET:
+            forbidden.difference_update(line.partition("=")[0] for line in ipset_options)
         if active.intersection(forbidden):
             raise ValueError("feature options enabled in stock-like profile")
     if profile == "features-bbr3":

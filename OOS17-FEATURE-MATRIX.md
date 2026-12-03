@@ -63,8 +63,8 @@ experiment already pins WildKernels/kernel_patches at `70c394f1` and
 | 3 | FQ-PIE (requires PIE) | No | Included alongside PIE in r2-rc1. The prior FQ-PIE candidate advanced its enqueue and flow-activation counters; the PIE-only control rejected `fq_pie`. |
 | 4 | tmpfs xattrs and POSIX ACLs | Basic tmpfs yes; these extensions no | Both options are included in r2-rc1. The earlier tmpfs-only candidate demonstrated inheritance and two-UID access in QEMU, not Android policy. |
 | 5 | IPv4 TTL / IPv6 hop-limit | Match yes; rewrite targets no (also absent in r2-rc1) | Separate `ksun-susfs-r2-ttl-hl` candidate passed IPv4/IPv6 receiver checks with and without a rule. Local AK3 + boot; no phone or forwarding test. |
-| 6 (next) | Legacy IP sets (ipset/xt_set) | No | Config only. Combined kernel reported protocol v7. Next prove set create/add/test and packet matching, separately from IPv6 NAT. |
-| 7 | Legacy IPv6 NAT and masquerade | Generic NAT yes; `ip6tables` NAT no | Config only. Combined kernel exposed the IPv6 NAT table and configured masquerade. Check actual translation/reply traffic; not a claim about stock Android tethering. |
+| 6 | Legacy IP sets (ipset/xt_set) | No (also absent in r2-rc1) | Separate `ksun-susfs-r2-ipset` candidate: all 16 types created/destroyed; `hash:ip` membership controlled actual IPv4/IPv6 UDP rule hits. QEMU only. |
+| 7 (next) | Legacy IPv6 NAT and masquerade | Generic NAT yes; `ip6tables` NAT no | Combined kernel exposed the IPv6 NAT table. Next verify the translated source address at a receiver and reply delivery to the original sender; no claim about stock Android tethering. |
 | 8 | NTSync (Wine/compatibility runtimes) | No | Upstream backport + config. Non-root `features-guard` QEMU created/read a semaphore. Check wait/wake and access from the intended Android client under enforcing SELinux. |
 | 9 | Baseband Guard | No | In `features-guard` the LSM registered beside SELinux; enforcement is not established. Test policy against disposable virtual devices, not phone partitions. |
 | 10 | USB SDP 900 mA override | No project override | Experimental opt-in switch verified **off** by default. Actual USB port/current negotiation needs suitable hardware before promotion. |
@@ -156,6 +156,33 @@ SUSFS v2.4.0/GKI probe passed. The local AK3, standalone boot image and
 actual arm64 `magiskboot` repack contain the tested Image
 `11a54804fc059c25bdf5c189f3f4135e7f49a158c250d20cc0b5851ae7f43354`.
 This candidate has not been flashed or published.
+
+**IP sets control:** The [paired guest test](experimental/oos17-6.6.118/qemu/xtables-run.sh)
+(`ipset` mode) used the same initramfs for the phone-tested r2-rc1 control and
+the independent IP sets candidate. On r2 the kernel protocol query returned
+`ENOPROTOOPT` and creating `hash:ip` failed. The candidate reported protocol
+7 and created/destroyed each of the 16 configured set types. For `hash:ip`,
+adding, testing and removing a destination address changed the result of a
+fixed counting-only `-m set --match-set ... dst` rule as follows:
+
+| Loopback `OUTPUT` traffic | Before adding destination | With destination in set | After removing destination |
+| --- | --- | --- | --- |
+| IPv4 UDP | Delivered, 0 hits | Delivered, 1 hit | Delivered, still 1 hit |
+| IPv6 UDP | Delivered, 0 hits | Delivered, 1 hit | Delivered, still 1 hit |
+
+A different member stayed in the set throughout. Packet matching was tested
+for `hash:ip`, not for every type or the uppercase `SET` target. Neither
+Android userspace/SELinux, tethering nor forwarding was exercised.
+
+Relative to r2, the [19 assignments](experimental/oos17-6.6.118/ipset.fragment)
+enable the core, 16 types and `xt_set`, and use r37's default initial table
+size of 256 (it can grow). The only other config text change exposes
+`NET_EMATCH_IPSET` as **disabled**. No TTL/HL rewrite or IPv6 NAT was added.
+All 9,450 exports matched r2 byte for byte; the four stock module loads and
+SUSFS v2.4.0/GKI probe passed. Local AK3, standalone boot image and arm64
+`magiskboot` repack carry the tested Image SHA-256
+`b9daad54d963066c040cb283402451b2dea73499333c5454ea2dfb5bfcee6a65`.
+Not flashed or published.
 
 **Sources:** [A16 .600 target](configs/a16/OP13-6.6.118.json),
 [experimental feature config](experimental/oos17-6.6.118/features.fragment),

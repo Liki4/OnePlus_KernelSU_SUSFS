@@ -15,11 +15,11 @@ Only the five config switches for items 1-4 changed from r1. On this Image:
 
 | Capability | Published r1 | Integrated r2-rc1 in QEMU | r2-rc1 on the phone |
 | --- | --- | --- | --- |
-| Root baseline | Device-tested | Four stock modules loaded without force; SUSFS v2.4.0/GKI probes passed | Boot, root authorization and hardware pending |
-| CAKE | No | Explicit attach; 8 ordered UDP deliveries, 8 packets / 368 bytes counted | Pending |
-| PIE | No | 8 ordered deliveries; 8 enqueues | Pending |
-| FQ-PIE | No | 8 ordered deliveries, 8 enqueues and 8 flow activations | Pending |
-| tmpfs xattrs / POSIX ACL | No | User xattr round trip, inherited file ACL, read-only access for UID 21001 and no access for UID 21002 | Pending, including Android policy |
+| Root baseline | Device-tested | Four stock modules loaded without force; SUSFS v2.4.0/GKI probes passed | Android booted; capture shell UID 0, SELinux enforcing. SUSFS runtime, app authorization boundaries and hardware not tested by this report. |
+| CAKE | No | Explicit attach; 8 ordered UDP deliveries, 8 packets / 368 bytes counted | Built in; not attached in the snapshot |
+| PIE | No | 8 ordered deliveries; 8 enqueues | Built in; not attached in the snapshot |
+| FQ-PIE | No | 8 ordered deliveries, 8 enqueues and 8 flow activations | Built in; not attached in the snapshot |
+| tmpfs xattrs / POSIX ACL | No | User xattr round trip, inherited file ACL, read-only access for UID 21001 and no access for UID 21002 | Both built in; Android xattr operations, ACL inheritance and app access not exercised |
 | Items 5-15 | See queue below | No new features from that queue; the older broad `features` experiments are not part of this build | Not claimed |
 
 Each queue probe observed `pfifo_fast` **before** explicitly attaching its
@@ -29,6 +29,18 @@ repack also reproduced the tested kernel payload. The release string remains
 unchanged; identify this build in a phone report by its embedded config
 SHA-256 `e6fd94a184ad8018920b81f94f8955100de5ea1fce0c058975dc62f7133b2fce`.
 See the [`.202` flash and rollback guide](docs/OOS17-R2-RC1-FLASH.md).
+
+**Measured on r2-rc1:** The completed `CPH2653_17.0.1.202(EX01)` report
+matches the embedded config hash above and all 33 sampled config values.
+Compared with the r1 report, only the five expected options changed. Live
+TCP remained `cubic` (`reno bbr cubic` available) and the default qdisc
+remained `pfifo_fast`. `wlan0` showed `mq`/`pfifo_fast`; `rmnet_data3`
+still showed `htb`, `ppq`, `tsd`, `sfq` and `clsact`. The existing IPv4
+`ttl` and IPv6 `hl` matches were registered; both rewrite targets were
+disabled and not listed at runtime. The report identifies the running
+configuration; it is not a hash of the phone's boot partition.
+Source: `oos17-r2-rc1-report.txt`, SHA-256
+`47e4bff7da2930a82b3ba43ff85b7cac33cf47ce3b50f49c88870696102a8cdc`.
 
 **Config first:** The [.202 ACK source pin](experimental/oos17-6.6.118/manifest_15863337.xml)
 corresponds to Google build 15863337; what the project lacks is matching

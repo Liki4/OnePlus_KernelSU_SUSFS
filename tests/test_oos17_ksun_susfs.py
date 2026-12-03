@@ -31,6 +31,17 @@ KSUN_CONFIG = (
     'CONFIG_KSU_SUSFS_SUS_PATH=y',
 )
 
+PIE_CONFIG = (
+    'CONFIG_NET_SCH_PIE=y',
+    'CONFIG_DEFAULT_CUBIC=y',
+    'CONFIG_DEFAULT_TCP_CONG="cubic"',
+    '# CONFIG_NET_SCH_DEFAULT is not set',
+    'CONFIG_UNICODE=y',
+    'CONFIG_TCP_CONG_BBR=y',
+    'CONFIG_NET_SCH_FQ=y',
+    'CONFIG_NET_SCH_FQ_CODEL=y',
+)
+
 
 def load_verify():
     spec = importlib.util.spec_from_file_location('oos17_verify', VERIFY_PATH)
@@ -72,12 +83,12 @@ class VerifyKsunSusfsTest(unittest.TestCase):
     def setUp(self):
         self.verify_mod = load_verify()
 
-    def run_verify(self, config):
+    def run_verify(self, config, profile='ksun-susfs'):
         with tempfile.TemporaryDirectory() as td:
             image = Path(td) / 'Image'
             image.write_bytes(synthetic_image(config))
             symvers = symvers_file(td, self.verify_mod)
-            self.verify_mod.verify(image, symvers, 'ksun-susfs', Path(td) / 'kernel.config')
+            self.verify_mod.verify(image, symvers, profile, Path(td) / 'kernel.config')
 
     def test_valid_ksun_susfs_image_passes(self):
         self.run_verify(valid_config(self.verify_mod))
@@ -106,6 +117,49 @@ class VerifyKsunSusfsTest(unittest.TestCase):
             with self.subTest(option=option):
                 with self.assertRaises(ValueError):
                     self.run_verify(valid_config(self.verify_mod, extra=(option,)))
+
+    def pie_config(self, extra=(), omit=()):
+        return valid_config(self.verify_mod, extra=list(PIE_CONFIG) + list(extra), omit=omit)
+
+    def test_valid_ksun_susfs_pie_image_passes(self):
+        self.run_verify(self.pie_config(), profile='ksun-susfs-pie')
+
+    def test_pie_profile_rejects_missing_or_module_pie(self):
+        with self.assertRaisesRegex(ValueError, 'missing effective config'):
+            self.run_verify(self.pie_config(omit=('CONFIG_NET_SCH_PIE=y',)), profile='ksun-susfs-pie')
+        config = self.pie_config(omit=('CONFIG_NET_SCH_PIE=y',), extra=('CONFIG_NET_SCH_PIE=m',))
+        with self.assertRaises(ValueError):
+            self.run_verify(config, profile='ksun-susfs-pie')
+
+    def test_pie_profile_rejects_missing_ksu(self):
+        with self.assertRaisesRegex(ValueError, 'missing effective config'):
+            self.run_verify(self.pie_config(omit=('CONFIG_KSU=y',)), profile='ksun-susfs-pie')
+
+    def test_pie_profile_rejects_changed_tcp_default(self):
+        config = self.pie_config(
+            omit=('CONFIG_DEFAULT_TCP_CONG="cubic"',),
+            extra=('CONFIG_DEFAULT_TCP_CONG="bbr"',),
+        )
+        with self.assertRaises(ValueError):
+            self.run_verify(config, profile='ksun-susfs-pie')
+
+    def test_pie_profile_rejects_net_sch_default(self):
+        config = self.pie_config(
+            omit=('# CONFIG_NET_SCH_DEFAULT is not set',),
+            extra=('CONFIG_NET_SCH_DEFAULT=y',),
+        )
+        with self.assertRaises(ValueError):
+            self.run_verify(config, profile='ksun-susfs-pie')
+
+    def test_pie_profile_rejects_additional_feature_options(self):
+        for option in ('CONFIG_NET_SCH_CAKE=y', 'CONFIG_NET_SCH_FQ_PIE=y', 'CONFIG_IP_SET=y'):
+            with self.subTest(option=option):
+                with self.assertRaises(ValueError):
+                    self.run_verify(self.pie_config(extra=(option,)), profile='ksun-susfs-pie')
+
+    def test_plain_ksun_susfs_rejects_pie(self):
+        with self.assertRaises(ValueError):
+            self.run_verify(valid_config(self.verify_mod, extra=('CONFIG_NET_SCH_PIE=y',)))
 
 
 BOOT_HDR = struct.Struct('<8s9I1536sI')
@@ -214,7 +268,7 @@ class PipelineStaticTest(unittest.TestCase):
         self.assertIn('0xDEADBEEF', qemu)
         self.assertIn('0xFAFAFAFA', qemu)
         self.assertIn('OP13-KSUN-SUSFS-PASSED', qemu)
-        self.assertIn('{smoke|btf|ksun}', run)
+        self.assertIn('{smoke|btf|ksun|pie}', run)
         self.assertIn('OP13-KSUN-SUSFS-PASSED', run)
         self.assertIn('e1e9dce98430c5c6f231f7094a8c7f4ecaf50948', ak3)
         self.assertIn('OP13-6.6.118_A17_202.txt', ak3)

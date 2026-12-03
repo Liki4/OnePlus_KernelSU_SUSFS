@@ -393,7 +393,9 @@ and `tls`) through `finit_module` with `flags=0`, and passed live
 `CONFIG_MODULE_ALLOW_BTF_MISMATCH=y` module-BTF message, SUSFS version
 `v2.4.0`, variant `GKI`, `CONFIG_KSU_SUSFS_SUS_PATH=1`,
 `CONFIG_KSU_SUSFS_PRIORITY_UID_FILTER=1`, and `OP13-KSUN-SUSFS-PASSED`.
-No physical `.202` hardware boot has been performed yet.
+The tester subsequently confirmed that r1 boots on `.202`, with working
+KernelSU-Next, SUSFS, Wi-Fi, mobile data, Bluetooth, storage, enforcing
+SELinux and root isolation. This report does not cover later candidates.
 
 The packaging check ran the actual static arm64 `tools/magiskboot`
 (SHA-256 `4c480c9ffc51b4b9d8c3760bb188fd1eb73972a90983963ef791bca6faa65d6c`)
@@ -448,6 +450,37 @@ profile has booted on hardware.
    `fastboot flash boot_<current_slot> firmware/CPH2653_17.0.1.202_GLO/boot.img`,
    or use `fastboot set_active <old_slot>` if the prior `.600` slot is
    intact and still bootable.
+
+### PIE-only candidate (local rc1)
+
+`ksun-susfs-pie` starts at `.202` r1 (`cc62fe4`). The only newly enabled
+option in the embedded config is `CONFIG_NET_SCH_PIE=y`. FQ-PIE becomes
+visible to Kconfig but stays disabled; CAKE stays disabled. TCP still
+defaults to CUBIC. No device startup scripts or network defaults changed.
+
+In a NIC-less arm64 QEMU guest, `qemu/run.sh pie` explicitly attaches
+`pie` to loopback. The published r1 Image rejected the attach (`ENOENT`).
+On the candidate, eight numbered UDP datagrams were delivered in order;
+the selected queue counted eight packets / 368 bytes and PIE's
+`tc_pie_xstats.packets_in` advanced from 0 to 8. Both guests initially
+reported `pfifo_fast`. This establishes that the queue is selectable
+and used, not that it improves latency or throughput on a phone.
+
+`qemu/run.sh ksun` passed on that same Image: four original `.202`
+modules loaded without force and SUSFS reported `v2.4.0` / `GKI`.
+The stock GKI signer check passed and all 9,450 export rows were
+byte-identical to Google's table. The AK3 ZIP, standalone boot image
+and actual arm64 magiskboot repack all contain that same kernel.
+
+| PIE rc1 local artifact | SHA-256 |
+| --- | --- |
+| Image | `8d0ee7b2c77767d9cd6d98f3e03f5117fb73af5b6840cce07f783d3c01c44a51` |
+| AK3 (`_PIE_rc1.zip`) | `2fec4e2a5e430bc876f1b6d64c01a1018bf724f38bfe9c692cb9353f411a7b07` |
+| Standalone boot (`_PIE_rc1_boot.img`) | `e426f1cad1c486dd97e207f6972612ddfb7bed4c6d15ee82f7b11f33614b5048` |
+
+Local only: no remote CI or `.202` hardware result for this candidate.
+Keep r1 available for recovery. FQ-PIE can now be tested separately
+against this PIE-only control, since its Kconfig option depends on PIE.
 
 ## Admission criteria
 

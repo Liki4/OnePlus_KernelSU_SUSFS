@@ -1,13 +1,18 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-if [[ $# != 2 ]]; then
-  echo "Usage: bash pack-ak3.sh <Image> <out-zip>" >&2
+if [[ $# != 2 && $# != 3 ]]; then
+  echo "Usage: bash pack-ak3.sh <Image> <out-zip> [ksun-susfs|ksun-susfs-pie]" >&2
   exit 2
 fi
 
 image=$(realpath "$1")
 outzip=$(realpath -m "$2")
+profile=${3:-ksun-susfs}
+if [[ $profile != ksun-susfs && $profile != ksun-susfs-pie ]]; then
+  echo "ERROR: unsupported profile: $profile" >&2
+  exit 2
+fi
 ak3_commit=e1e9dce98430c5c6f231f7094a8c7f4ecaf50948
 [[ -f $image ]] || { echo "ERROR: Image not found: $image" >&2; exit 1; }
 [[ ! -e $outzip ]] || { echo "ERROR: refusing to overwrite $outzip" >&2; exit 1; }
@@ -43,16 +48,23 @@ ksu_type=KSUN
 ksu_version=33355
 susfs_version=v2.4.0
 INFO
+if [[ $profile == ksun-susfs-pie ]]; then
+  printf '%s\n' 'profile=ksun-susfs-pie' >> "$tmp/pkg/OP13-6.6.118_A17_202.txt"
+fi
 
-python3 - "$tmp/pkg/anykernel.sh" <<'PY'
+python3 - "$tmp/pkg/anykernel.sh" "$profile" <<'PY'
 import re
 import sys
 from pathlib import Path
 path = Path(sys.argv[1])
+profile = sys.argv[2]
 text = path.read_text()
+kernel_string = 'Liki4Kernel OP13 OOS 17 (.202) KSUN 33355 + SUSFS v2.4.0'
+if profile == 'ksun-susfs-pie':
+    kernel_string += ' + PIE (rc1)'
 values = {
     'do.check_boot_version': '1',
-    'kernel.string': 'Liki4Kernel OP13 OOS 17 (.202) KSUN 33355 + SUSFS v2.4.0',
+    'kernel.string': kernel_string,
     'block': 'boot',
     'is_slot_device': 'auto',
     'patch_vbmeta_flag': 'auto',

@@ -16,28 +16,33 @@ value() {
     fi
 }
 
-printf 'OP13-BASELINE v1\nmodel=%s\nbuild=%s\nincremental=%s\nkernel=%s\nuid=%s\n' \
+printf 'OP13-BASELINE v2\nmodel=%s\nbuild=%s\nincremental=%s\nkernel=%s\nuid=%s\n' \
     "$(getprop ro.product.model)" "$(getprop ro.build.display.id)" \
     "$(getprop ro.build.version.incremental)" "$(uname -r)" "$(id -u)"
 printf 'selinux=%s\n' "$(getenforce 2>/dev/null || echo unavailable)"
 
 printf '\n[compiled: running kernel]\n'
-if available gzip && cfg=$(gzip -dc /proc/config.gz 2>/dev/null) && [ -n "$cfg" ]; then
-    if available sha256sum; then
-        # IKCONFIG ends in one newline; command substitution removed it.
-        printf '%s\n' "$cfg" | sha256sum | awk '{print "config_text_sha256=" $1}'
-    fi
-    printf '%s\n' "$cfg" | awk '
+if available gzip && rows=$(
+    # Android printf is an executable: never put the full IKCONFIG in argv.
+    { gzip -dc /proc/config.gz 2>/dev/null && echo 'END-OF-IKCONFIG'; } | awk '
         BEGIN {
             n=split("KSU KSU_SUSFS UNICODE TCP_CONG_BBR TCP_CONG_BBR3 DEFAULT_TCP_CONG NET_SCH_FQ NET_SCH_FQ_CODEL NET_SCH_CAKE NET_SCH_PIE NET_SCH_FQ_PIE NET_SCH_DEFAULT TMPFS TMPFS_XATTR TMPFS_POSIX_ACL NETFILTER_XT_MATCH_HL IP_NF_TARGET_TTL IP6_NF_TARGET_HL IP_SET NF_NAT IP6_NF_NAT IP6_NF_TARGET_MASQUERADE NTSYNC BBG OPLUS_SDP_900MA UTS_NS NET_NS USER_NS PID_NS SYSVIPC POSIX_MQUEUE LTO_NONE LTO_CLANG_THIN", k)
         }
         /^CONFIG_/ {
-            pos=index($0,"="); if (pos) v[substr($0,8,pos-8)]=substr($0,pos+1)
+            pos=index($0,"="); if (pos) {v[substr($0,8,pos-8)]=substr($0,pos+1); seen=1}
         }
         /^# CONFIG_[A-Z0-9_]+ is not set$/ {v[substr($2,8)]="n"}
-        END {for(i=1;i<=n;i++) print "CONFIG_" k[i] "=" ((k[i] in v)?v[k[i]]:"not-listed")}
+        /^END-OF-IKCONFIG$/ {complete=1}
+        END {
+            if (!complete || !seen) exit 1
+            for(i=1;i<=n;i++) print "CONFIG_" k[i] "=" ((k[i] in v)?v[k[i]]:"not-listed")
+        }
     '
-    unset cfg
+); then
+    if available sha256sum; then
+        gzip -dc /proc/config.gz | sha256sum | awk '{print "config_text_sha256=" $1}'
+    fi
+    printf '%s\n' "$rows"
 else
     echo 'config=unavailable (do not infer disabled)'
 fi

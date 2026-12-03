@@ -21,7 +21,7 @@ experiment already pins WildKernels/kernel_patches at `70c394f1` and
 | Order | Capability | In published r1 | Best evidence / next action |
 | --- | --- | --- | --- |
 | 0a | KernelSU-Next 3.4.2 (33355), SUSFS 2.4.0, root isolation | Yes, device-tested | Tester also reports enforcing SELinux, working Wi-Fi, mobile data, Bluetooth and storage. Not a guarantee about every app's root detection. |
-| 0b | Stock BBR, FQ and FQ-CoDel | Built in; BBR is selectable, not default | Stock QEMU socket switched to BBR. r1 keeps CUBIC as its configured TCP default. Keep all three; don't replace network defaults. |
+| 0b | Stock BBR, FQ and FQ-CoDel | Built in; BBR available, live default CUBIC | On the r1 phone, available TCP algorithms were `reno bbr cubic`; FQ and FQ-CoDel were not attached in this snapshot. Preserve vendor queue choices. |
 | 0c | Unicode normalization vs. A16 Unicode bypass patch | Stock normalization yes; bypass patch deliberately omitted | Stock length/cursor agreed for the tested zero-width-space input. The proposed patch made them disagree; do not port it. |
 | 1 | CAKE | No | Isolated CAKE QEMU candidate counted real UDP traffic; withheld, not a published or device-validated feature. Park this candidate. |
 | 2 | PIE | No | PIE-only local candidate `cc53931`: r1 rejected the attach; candidate delivered 8 packets and `packets_in` advanced by 8. Local AK3/boot pair; no device test. |
@@ -33,7 +33,7 @@ experiment already pins WildKernels/kernel_patches at `70c394f1` and
 | 8 | NTSync (Wine/compatibility runtimes) | No | Upstream backport + config. Non-root `features-guard` QEMU created/read a semaphore. Check wait/wake and access from the intended Android client under enforcing SELinux. |
 | 9 | Baseband Guard | No | In `features-guard` the LSM registered beside SELinux; enforcement is not established. Test policy against disposable virtual devices, not phone partitions. |
 | 10 | USB SDP 900 mA override | No project override | Experimental opt-in switch verified **off** by default. Actual USB port/current negotiation needs suitable hardware before promotion. |
-| 11 | HMBIRD / Fengchi SCX scheduling | Stock vendor component present; active path unknown | Firmware includes the module and multiple DT overlays. Read live DT and scheduler state before judging parity; do not transplant A16 or force a property. |
+| 11 | HMBIRD / Fengchi SCX scheduling | Vendor module present; live DT selects `HMBIRD_OGKI`; active scheduling unverified | The stock module's OGKI init branch calls `hmbird_minidump_init`, not the GKI branch's `scx_init`. The three probed state nodes were unavailable. Preserve vendor behavior; do not port A16 or force GKI on this evidence. |
 | 12 | Droidspaces container support | Partial prerequisites only | UTS/net namespaces present; user/PID namespaces, SysV IPC and POSIX mqueues disabled. Test a real container and vendor ABI before claiming support. |
 | 13 | BBRv3 (distinct from stock BBR) | No | Diagnostic backport changes TCP data layouts (`rate_sample` 72 to 88 bytes). Current port excluded; revisit only with a stock-layout-compatible approach. |
 | 14 | ThinLTO / project MLGO flags / Oryon-1 tuning | A16 tuning profile not adopted | Keep r37 clang r510928 and `LTO_NONE`; require performance, thermal, battery and compatibility comparisons before changing the compiler profile. |
@@ -64,6 +64,18 @@ attached queue or a live enable flag over a config flag as evidence of
 current use. A missing path/tool or an unlisted proc entry is not proof
 that the kernel lacks a feature. This snapshot cannot test ACL semantics,
 NAT translations, actual charge current or container compatibility.
+
+**Measured on r1:** The `CPH2653_17.0.1.202(EX01)` report completed as
+UID 0 with enforcing SELinux. The full config text hash and all 33 sampled
+config entries match the saved r1 config. The live global qdisc default
+was `pfifo_fast`; `wlan0` listed `mq` and `pfifo_fast`, whereas `rmnet_data3`
+listed `htb`, `ppq`, `tsd`, `sfq` and `clsact`. These are attachments,
+not traffic measurements. IPv4 `ttl` and IPv6 `hl` matches were registered,
+but the rewrite targets and legacy IPv6 NAT table were not listed. General
+NAT was built in, IP sets and tmpfs ACL/xattrs were disabled, `/dev/ntsync`
+was not observed, and active LSMs were `capability,selinux,bpf`. This is
+baseline evidence only, not device validation of an optional candidate.
+Source report SHA-256: `c71f2200db80571d5a504d1391e2adbd1812981cd6ae190cba09a171c2d88e8d`.
 
 **FQ-PIE control:** Image `ee6fc03ce9ea855887872be6ecde501ce43eb06f2c7f30a0cdc0a8c1b59f2c3a`
 was booted in a NIC-less VM. PIE-only Image `8d0ee7b2` rejected the

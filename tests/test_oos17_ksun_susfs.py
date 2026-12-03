@@ -210,6 +210,45 @@ class VerifyKsunSusfsTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.run_verify(self.tmpfs_config(), profile='ksun-susfs')
 
+    def r2_config(self, extra=(), omit=()):
+        r2options = ('CONFIG_NET_SCH_CAKE=y', 'CONFIG_TMPFS_XATTR=y', 'CONFIG_TMPFS_POSIX_ACL=y')
+        return self.fq_pie_config(extra=r2options + tuple(extra), omit=omit)
+
+    def test_valid_ksun_susfs_r2_rc1_image_passes(self):
+        self.run_verify(self.r2_config(), profile='ksun-susfs-r2-rc1')
+
+    def test_r2_profile_rejects_missing_settings_or_ksu(self):
+        missing_options = (
+            'CONFIG_NET_SCH_CAKE=y',
+            'CONFIG_NET_SCH_PIE=y',
+            'CONFIG_NET_SCH_FQ_PIE=y',
+            'CONFIG_TMPFS_XATTR=y',
+            'CONFIG_TMPFS_POSIX_ACL=y',
+            'CONFIG_KSU=y',
+        )
+        for missing in missing_options:
+            with self.subTest(missing=missing):
+                with self.assertRaises(ValueError):
+                    self.run_verify(self.r2_config(omit=(missing,)), profile='ksun-susfs-r2-rc1')
+
+    def test_r2_profile_rejects_feature_leakage(self):
+        with self.assertRaises(ValueError):
+            self.run_verify(self.r2_config(extra=('CONFIG_IP_NF_TARGET_TTL=y',)), profile='ksun-susfs-r2-rc1')
+
+    def test_r2_profile_rejects_changed_tcp_default(self):
+        config = self.r2_config(
+            omit=('CONFIG_DEFAULT_TCP_CONG="cubic"',),
+            extra=('CONFIG_DEFAULT_TCP_CONG="bbr"',),
+        )
+        with self.assertRaises(ValueError):
+            self.run_verify(config, profile='ksun-susfs-r2-rc1')
+
+    def test_other_root_profiles_reject_r2_candidate_config(self):
+        for profile in ('ksun-susfs', 'ksun-susfs-pie', 'ksun-susfs-fq-pie', 'ksun-susfs-tmpfs'):
+            with self.subTest(profile=profile):
+                with self.assertRaises(ValueError):
+                    self.run_verify(self.r2_config(), profile=profile)
+
 
 BOOT_HDR = struct.Struct('<8s9I1536sI')
 
@@ -321,7 +360,7 @@ class PipelineStaticTest(unittest.TestCase):
         self.assertIn('0xDEADBEEF', qemu)
         self.assertIn('0xFAFAFAFA', qemu)
         self.assertIn('OP13-KSUN-SUSFS-PASSED', qemu)
-        self.assertIn('{smoke|btf|ksun|pie|fq-pie|tmpfs}', run)
+        self.assertIn('{smoke|btf|ksun|pie|fq-pie|tmpfs|cake}', run)
         self.assertIn('OP13-KSUN-SUSFS-PASSED', run)
         self.assertIn('e1e9dce98430c5c6f231f7094a8c7f4ecaf50948', ak3)
         self.assertIn('OP13-6.6.118_A17_202.txt', ak3)

@@ -11,7 +11,8 @@ from pathlib import Path
 CERT = "35378257571909317a22f1a71edd672034b86e877874699cea1d317205353d6e"
 FEATURES = Path(__file__).with_name("features.fragment")
 KSUN_SUSFS = Path(__file__).with_name("ksun-susfs.fragment")
-PIE_PROFILES = ("ksun-susfs-pie", "ksun-susfs-fq-pie")
+PIE_PROFILES = ("ksun-susfs-pie", "ksun-susfs-fq-pie", "ksun-susfs-r2-rc1")
+R2 = "ksun-susfs-r2-rc1"
 TMPFS_PROFILE = "ksun-susfs-tmpfs"
 TMPFS_KEYS = {"CONFIG_TMPFS_XATTR", "CONFIG_TMPFS_POSIX_ACL"}
 ROOT_PROFILES = ("ksun-susfs", TMPFS_PROFILE) + PIE_PROFILES
@@ -78,11 +79,13 @@ def verify(image, symvers, profile="baseline", config_out=None):
         required.update(FEATURES.read_text().splitlines())
     if profile in PIE_PROFILES:
         required.update(PIE_REQUIRED)
-    if profile == "ksun-susfs-fq-pie":
+    if profile in ("ksun-susfs-fq-pie", R2):
         required.add(FQ_PIE + "=y")
-    if profile == TMPFS_PROFILE:
+    if profile in (TMPFS_PROFILE, R2):
         required.update(PIE_REQUIRED - {PIE + "=y"})
         required.update(key + "=y" for key in TMPFS_KEYS)
+    if profile == R2:
+        required.add("CONFIG_NET_SCH_CAKE=y")
     if profile in ("baseline",) + ROOT_PROFILES:
         active = {k for k, v in re.findall(r"^(CONFIG_\w+)=([ym])$", config, re.M)}
         forbidden = set(BASELINE_DISABLED)
@@ -94,10 +97,12 @@ def verify(image, symvers, profile="baseline", config_out=None):
         forbidden.update(feature_keys - PRESERVED_STOCK_FEATURES)
         if profile in PIE_PROFILES:
             forbidden.discard(PIE)
-        if profile == "ksun-susfs-fq-pie":
+        if profile in ("ksun-susfs-fq-pie", R2):
             forbidden.discard(FQ_PIE)
-        if profile == TMPFS_PROFILE:
+        if profile in (TMPFS_PROFILE, R2):
             forbidden.difference_update(TMPFS_KEYS)
+        if profile == R2:
+            forbidden.discard("CONFIG_NET_SCH_CAKE")
         if active.intersection(forbidden):
             raise ValueError("feature options enabled in stock-like profile")
     if profile == "features-bbr3":

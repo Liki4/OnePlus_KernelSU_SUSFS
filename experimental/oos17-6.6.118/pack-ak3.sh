@@ -2,14 +2,14 @@
 set -euo pipefail
 
 if [[ $# != 2 && $# != 3 ]]; then
-  echo "Usage: bash pack-ak3.sh <Image> <out-zip> [ksun-susfs|ksun-susfs-pie|ksun-susfs-fq-pie|ksun-susfs-tmpfs]" >&2
+  echo "Usage: bash pack-ak3.sh <Image> <out-zip> [ksun-susfs|ksun-susfs-pie|ksun-susfs-fq-pie|ksun-susfs-tmpfs|ksun-susfs-r2-rc1]" >&2
   exit 2
 fi
 
 image=$(realpath "$1")
 outzip=$(realpath -m "$2")
 profile=${3:-ksun-susfs}
-if [[ $profile != ksun-susfs && $profile != ksun-susfs-pie && $profile != ksun-susfs-fq-pie && $profile != ksun-susfs-tmpfs ]]; then
+if [[ $profile != ksun-susfs && $profile != ksun-susfs-pie && $profile != ksun-susfs-fq-pie && $profile != ksun-susfs-tmpfs && $profile != ksun-susfs-r2-rc1 ]]; then
   echo "ERROR: unsupported profile: $profile" >&2
   exit 2
 fi
@@ -48,7 +48,7 @@ ksu_type=KSUN
 ksu_version=33355
 susfs_version=v2.4.0
 INFO
-if [[ $profile == ksun-susfs-pie || $profile == ksun-susfs-fq-pie || $profile == ksun-susfs-tmpfs ]]; then
+if [[ $profile != ksun-susfs ]]; then
   printf 'profile=%s\n' "$profile" >> "$tmp/pkg/OP13-6.6.118_A17_202.txt"
 fi
 
@@ -66,6 +66,8 @@ elif profile == 'ksun-susfs-fq-pie':
     kernel_string += ' + FQ-PIE (rc1)'
 elif profile == 'ksun-susfs-tmpfs':
     kernel_string += ' + tmpfs xattr/ACL (rc1)'
+elif profile == 'ksun-susfs-r2-rc1':
+    kernel_string += ' r2-rc1 (CAKE, PIE, FQ-PIE, tmpfs xattr/ACL)'
 values = {
     'do.check_boot_version': '1',
     'kernel.string': kernel_string,

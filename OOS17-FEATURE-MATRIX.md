@@ -3,9 +3,32 @@
 Scope: user-visible features in the A15/A16 project README and `.600`
 build profile, compared to the `.202` stock Image and the **published**
 [`ksun-susfs` r1](https://github.com/Liki4/OnePlus_KernelSU_SUSFS/releases/tag/oos17-17.0.1.202-r1).
-The rightmost column is the engineering queue, **not** a promise to ship
-every patch. A local candidate or a test on a non-root `features` Image
-does not change the support status of r1.
+The `.202` **r2-rc1** hardware-test profile combines items 1-4; it is not
+the broad `features` profile. The published r1 remains the device-tested
+rollback. No r1 hardware result is attributed to r2-rc1. The remaining
+queue is not a promise to ship every patch.
+
+**Latest local device-test build: `r2-rc1`.** The exact Image in the AK3
+and standalone boot image has SHA-256
+`c00a37288192f1f802a8863fa8c691e2b6e1c5326bb9602fadf223276a501933`.
+Only the five config switches for items 1-4 changed from r1. On this Image:
+
+| Capability | Published r1 | Integrated r2-rc1 in QEMU | r2-rc1 on the phone |
+| --- | --- | --- | --- |
+| Root baseline | Device-tested | Four stock modules loaded without force; SUSFS v2.4.0/GKI probes passed | Boot, root authorization and hardware pending |
+| CAKE | No | Explicit attach; 8 ordered UDP deliveries, 8 packets / 368 bytes counted | Pending |
+| PIE | No | 8 ordered deliveries; 8 enqueues | Pending |
+| FQ-PIE | No | 8 ordered deliveries, 8 enqueues and 8 flow activations | Pending |
+| tmpfs xattrs / POSIX ACL | No | User xattr round trip, inherited file ACL, read-only access for UID 21001 and no access for UID 21002 | Pending, including Android policy |
+| Items 5-15 | See queue below | No new features from that queue; the older broad `features` experiments are not part of this build | Not claimed |
+
+Each queue probe observed `pfifo_fast` **before** explicitly attaching its
+queue; the configured TCP default is still CUBIC. This is not a performance
+benchmark. All 9,450 exports are byte-identical to r1. The arm64 `magiskboot`
+repack also reproduced the tested kernel payload. The release string remains
+unchanged; identify this build in a phone report by its embedded config
+SHA-256 `e6fd94a184ad8018920b81f94f8955100de5ea1fce0c058975dc62f7133b2fce`.
+See the [`.202` flash and rollback guide](docs/OOS17-R2-RC1-FLASH.md).
 
 **Config first:** The [.202 ACK source pin](experimental/oos17-6.6.118/manifest_15863337.xml)
 corresponds to Google build 15863337; what the project lacks is matching
@@ -23,10 +46,10 @@ experiment already pins WildKernels/kernel_patches at `70c394f1` and
 | 0a | KernelSU-Next 3.4.2 (33355), SUSFS 2.4.0, root isolation | Yes, device-tested | Tester also reports enforcing SELinux, working Wi-Fi, mobile data, Bluetooth and storage. Not a guarantee about every app's root detection. |
 | 0b | Stock BBR, FQ and FQ-CoDel | Built in; BBR available, live default CUBIC | On the r1 phone, available TCP algorithms were `reno bbr cubic`; FQ and FQ-CoDel were not attached in this snapshot. Preserve vendor queue choices. |
 | 0c | Unicode normalization vs. A16 Unicode bypass patch | Stock normalization yes; bypass patch deliberately omitted | Stock length/cursor agreed for the tested zero-width-space input. The proposed patch made them disagree; do not port it. |
-| 1 | CAKE | No | Isolated CAKE QEMU candidate counted real UDP traffic; withheld, not a published or device-validated feature. Park this candidate. |
-| 2 | PIE | No | PIE-only local candidate `cc53931`: r1 rejected the attach; candidate delivered 8 packets and `packets_in` advanced by 8. Local AK3/boot pair; no device test. |
-| 3 | FQ-PIE (requires PIE) | No | Local root candidate, one config switch beyond PIE. Its enqueue counters and flow activations advanced; PIE-only control rejected `fq_pie`. |
-| 4 | tmpfs xattrs and POSIX ACLs | Basic tmpfs yes; these extensions no | The r1-based `ksun-susfs-tmpfs` candidate passed xattr round-trip, default ACL inheritance and two-UID access checks in QEMU. Local AK3 and boot image; not device-tested. |
+| 1 | CAKE | No | Included as an optional queue in r2-rc1, not selected by default. The original CAKE-only rc1 is not the phone test package. |
+| 2 | PIE | No | Included as an optional queue in r2-rc1. The PIE-only control (`cc53931`) delivered 8 packets and `packets_in` advanced by 8; r1 rejected the attach. |
+| 3 | FQ-PIE (requires PIE) | No | Included alongside PIE in r2-rc1. The prior FQ-PIE candidate advanced its enqueue and flow-activation counters; the PIE-only control rejected `fq_pie`. |
+| 4 | tmpfs xattrs and POSIX ACLs | Basic tmpfs yes; these extensions no | Both options are included in r2-rc1. The earlier tmpfs-only candidate demonstrated inheritance and two-UID access in QEMU, not Android policy. |
 | 5 | IPv4 TTL / IPv6 hop-limit | Match yes; rewrite targets no | The two target switches select one shared implementation. Keep the existing matches; verify both rewritten fields at a receiving socket, not just target registration. |
 | 6 | Legacy IP sets (ipset/xt_set) | No | Config only. Combined kernel reported protocol v7. Next prove set create/add/test and packet matching, separately from IPv6 NAT. |
 | 7 | Legacy IPv6 NAT and masquerade | Generic NAT yes; `ip6tables` NAT no | Config only. Combined kernel exposed the IPv6 NAT table and configured masquerade. Check actual translation/reply traffic; not a claim about stock Android tethering. |
@@ -115,4 +138,5 @@ isolated guest; no phone rules, tethering claims, or new match options.
 [stock/candidate evidence and PIE run](OOS17-COMPATIBILITY.md),
 [pinned root config](experimental/oos17-6.6.118/ksun-susfs.fragment).
 CAKE results are on the independent local branch `oos17-202-cake-candidate`
-at `0f3c798`. The optional experimental profiles are not a combined release.
+at `0f3c798`. Only the named `ksun-susfs-r2-rc1` profile combines items
+1-4 for this phone test; do not stack the individual candidate packages.

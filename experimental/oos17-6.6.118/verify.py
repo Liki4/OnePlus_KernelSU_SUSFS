@@ -11,8 +11,15 @@ from pathlib import Path
 CERT = "35378257571909317a22f1a71edd672034b86e877874699cea1d317205353d6e"
 FEATURES = Path(__file__).with_name("features.fragment")
 KSUN_SUSFS = Path(__file__).with_name("ksun-susfs.fragment")
-PIE_PROFILES = ("ksun-susfs-pie", "ksun-susfs-fq-pie", "ksun-susfs-r2-rc1")
 R2 = "ksun-susfs-r2-rc1"
+TTL_HL = "ksun-susfs-r2-ttl-hl"
+R2_PROFILES = (R2, TTL_HL)
+TTL_HL_KEYS = {
+    "CONFIG_IP_NF_TARGET_TTL",
+    "CONFIG_IP6_NF_TARGET_HL",
+    "CONFIG_NETFILTER_XT_TARGET_HL",
+}
+PIE_PROFILES = ("ksun-susfs-pie", "ksun-susfs-fq-pie") + R2_PROFILES
 TMPFS_PROFILE = "ksun-susfs-tmpfs"
 TMPFS_KEYS = {"CONFIG_TMPFS_XATTR", "CONFIG_TMPFS_POSIX_ACL"}
 ROOT_PROFILES = ("ksun-susfs", TMPFS_PROFILE) + PIE_PROFILES
@@ -79,13 +86,15 @@ def verify(image, symvers, profile="baseline", config_out=None):
         required.update(FEATURES.read_text().splitlines())
     if profile in PIE_PROFILES:
         required.update(PIE_REQUIRED)
-    if profile in ("ksun-susfs-fq-pie", R2):
+    if profile in ("ksun-susfs-fq-pie",) + R2_PROFILES:
         required.add(FQ_PIE + "=y")
-    if profile in (TMPFS_PROFILE, R2):
+    if profile in (TMPFS_PROFILE,) + R2_PROFILES:
         required.update(PIE_REQUIRED - {PIE + "=y"})
         required.update(key + "=y" for key in TMPFS_KEYS)
-    if profile == R2:
+    if profile in R2_PROFILES:
         required.add("CONFIG_NET_SCH_CAKE=y")
+    if profile == TTL_HL:
+        required.update(key + "=y" for key in TTL_HL_KEYS)
     if profile in ("baseline",) + ROOT_PROFILES:
         active = {k for k, v in re.findall(r"^(CONFIG_\w+)=([ym])$", config, re.M)}
         forbidden = set(BASELINE_DISABLED)
@@ -95,14 +104,17 @@ def verify(image, symvers, profile="baseline", config_out=None):
             if (match := re.match(r"^(CONFIG_\w+)=[ym]$", line))
         }
         forbidden.update(feature_keys - PRESERVED_STOCK_FEATURES)
+        forbidden.update(TTL_HL_KEYS)
         if profile in PIE_PROFILES:
             forbidden.discard(PIE)
-        if profile in ("ksun-susfs-fq-pie", R2):
+        if profile in ("ksun-susfs-fq-pie",) + R2_PROFILES:
             forbidden.discard(FQ_PIE)
-        if profile in (TMPFS_PROFILE, R2):
+        if profile in (TMPFS_PROFILE,) + R2_PROFILES:
             forbidden.difference_update(TMPFS_KEYS)
-        if profile == R2:
+        if profile in R2_PROFILES:
             forbidden.discard("CONFIG_NET_SCH_CAKE")
+        if profile == TTL_HL:
+            forbidden.difference_update(TTL_HL_KEYS)
         if active.intersection(forbidden):
             raise ValueError("feature options enabled in stock-like profile")
     if profile == "features-bbr3":

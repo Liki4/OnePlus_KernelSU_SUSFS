@@ -249,6 +249,43 @@ class VerifyKsunSusfsTest(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     self.run_verify(self.r2_config(), profile=profile)
 
+    def ttl_hl_config(self, extra=(), omit=()):
+        three_on = (
+            'CONFIG_IP_NF_TARGET_TTL=y',
+            'CONFIG_IP6_NF_TARGET_HL=y',
+            'CONFIG_NETFILTER_XT_TARGET_HL=y',
+        )
+        return self.r2_config(extra=three_on + tuple(extra), omit=omit)
+
+    def test_valid_ksun_susfs_r2_ttl_hl_image_passes(self):
+        self.run_verify(self.ttl_hl_config(), profile='ksun-susfs-r2-ttl-hl')
+
+    def test_ttl_hl_profile_rejects_missing_settings_or_cake(self):
+        missing_options = (
+            'CONFIG_IP_NF_TARGET_TTL=y',
+            'CONFIG_IP6_NF_TARGET_HL=y',
+            'CONFIG_NETFILTER_XT_TARGET_HL=y',
+            'CONFIG_NET_SCH_CAKE=y',
+        )
+        for missing in missing_options:
+            with self.subTest(missing=missing):
+                with self.assertRaises(ValueError):
+                    self.run_verify(self.ttl_hl_config(omit=(missing,)), profile='ksun-susfs-r2-ttl-hl')
+
+    def test_ttl_hl_profile_rejects_ip_set_leakage(self):
+        with self.assertRaises(ValueError):
+            self.run_verify(self.ttl_hl_config(extra=('CONFIG_IP_SET=y',)), profile='ksun-susfs-r2-ttl-hl')
+
+    def test_r2_rejects_each_ttl_hl_switch_individually(self):
+        for option in (
+            'CONFIG_IP_NF_TARGET_TTL=y',
+            'CONFIG_IP6_NF_TARGET_HL=y',
+            'CONFIG_NETFILTER_XT_TARGET_HL=y',
+        ):
+            with self.subTest(option=option):
+                with self.assertRaises(ValueError):
+                    self.run_verify(self.r2_config(extra=(option,)), profile='ksun-susfs-r2-rc1')
+
 
 BOOT_HDR = struct.Struct('<8s9I1536sI')
 
@@ -351,6 +388,10 @@ class PipelineStaticTest(unittest.TestCase):
     def test_tmpfs_fragment_exact_lines(self):
         self.assertEqual((TARGET / 'tmpfs.fragment').read_text().splitlines(),
                          ['CONFIG_TMPFS_XATTR=y', 'CONFIG_TMPFS_POSIX_ACL=y'])
+
+    def test_ttl_hl_fragment_exact_lines(self):
+        self.assertEqual((TARGET / 'ttl-hl.fragment').read_text().splitlines(),
+                         ['CONFIG_IP_NF_TARGET_TTL=y', 'CONFIG_IP6_NF_TARGET_HL=y'])
 
     def test_qemu_ksun_probe_and_packaging_scripts_exist(self):
         qemu = (TARGET / 'qemu/ksun-init.c').read_text()

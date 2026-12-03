@@ -62,8 +62,8 @@ experiment already pins WildKernels/kernel_patches at `70c394f1` and
 | 2 | PIE | No | Included as an optional queue in r2-rc1. The PIE-only control (`cc53931`) delivered 8 packets and `packets_in` advanced by 8; r1 rejected the attach. |
 | 3 | FQ-PIE (requires PIE) | No | Included alongside PIE in r2-rc1. The prior FQ-PIE candidate advanced its enqueue and flow-activation counters; the PIE-only control rejected `fq_pie`. |
 | 4 | tmpfs xattrs and POSIX ACLs | Basic tmpfs yes; these extensions no | Both options are included in r2-rc1. The earlier tmpfs-only candidate demonstrated inheritance and two-UID access in QEMU, not Android policy. |
-| 5 | IPv4 TTL / IPv6 hop-limit | Match yes; rewrite targets no | The two target switches select one shared implementation. Keep the existing matches; verify both rewritten fields at a receiving socket, not just target registration. |
-| 6 | Legacy IP sets (ipset/xt_set) | No | Config only. Combined kernel reported protocol v7. Next prove set create/add/test and packet matching, separately from IPv6 NAT. |
+| 5 | IPv4 TTL / IPv6 hop-limit | Match yes; rewrite targets no (also absent in r2-rc1) | Separate `ksun-susfs-r2-ttl-hl` candidate passed IPv4/IPv6 receiver checks with and without a rule. Local AK3 + boot; no phone or forwarding test. |
+| 6 (next) | Legacy IP sets (ipset/xt_set) | No | Config only. Combined kernel reported protocol v7. Next prove set create/add/test and packet matching, separately from IPv6 NAT. |
 | 7 | Legacy IPv6 NAT and masquerade | Generic NAT yes; `ip6tables` NAT no | Config only. Combined kernel exposed the IPv6 NAT table and configured masquerade. Check actual translation/reply traffic; not a claim about stock Android tethering. |
 | 8 | NTSync (Wine/compatibility runtimes) | No | Upstream backport + config. Non-root `features-guard` QEMU created/read a semaphore. Check wait/wake and access from the intended Android client under enforcing SELinux. |
 | 9 | Baseband Guard | No | In `features-guard` the LSM registered beside SELinux; enforcement is not established. Test policy against disposable virtual devices, not phone partitions. |
@@ -138,12 +138,24 @@ stock modules without forcing them and passed the SUSFS v2.4.0/GKI probes.
 The local AK3, standalone v4 boot image and arm64 `magiskboot` repack all
 contain that Image. Nothing was flashed or published.
 
-**Next network control:** In [r37 IPv4 Kconfig](https://android.googlesource.com/kernel/common/+/c4127a25dcf3c8923daffa62632816f6acf0e135/net/ipv4/netfilter/Kconfig#277)
-and [IPv6 Kconfig](https://android.googlesource.com/kernel/common/+/c4127a25dcf3c8923daffa62632816f6acf0e135/net/ipv6/netfilter/Kconfig#177),
-`IP_NF_TARGET_TTL` and `IP6_NF_TARGET_HL` both select `NETFILTER_XT_TARGET_HL`.
-r1 already has both mangle tables and registered matches. Compare received
-IPv4 TTL and IPv6 hop limit before and after installing test rules in an
-isolated guest; no phone rules, tethering claims, or new match options.
+**TTL/HL rewrite control:** The [dedicated guest test](experimental/oos17-6.6.118/qemu/ttl-hl-run.sh)
+booted r2-rc1 and the separate candidate with the same initramfs, no NIC and
+only loopback. The sender kept its socket options fixed; the UDP receiver
+read TTL or hop limit from ancillary data. These are results for legacy
+`mangle/OUTPUT`, not Android tethering, forwarding, or carrier traffic.
+
+| Image | IPv4 TTL seen before / after rule attempt / after deletion | IPv6 hop limit, same sequence |
+| --- | --- | --- |
+| r2-rc1 `c00a3728` | 61 / 61 / n/a (target absent, rule rejected) | 59 / 59 / n/a (target absent, rule rejected) |
+| TTL-HL rc1 `11a54804` | 61 / 37 / 61 | 59 / 29 / 59 |
+
+The only config differences from r2-rc1 are `IP_NF_TARGET_TTL=y`,
+`IP6_NF_TARGET_HL=y` and their shared `NETFILTER_XT_TARGET_HL=y`.
+The 9,450 exports match byte for byte. The four original module loads and
+SUSFS v2.4.0/GKI probe passed. The local AK3, standalone boot image and
+actual arm64 `magiskboot` repack contain the tested Image
+`11a54804fc059c25bdf5c189f3f4135e7f49a158c250d20cc0b5851ae7f43354`.
+This candidate has not been flashed or published.
 
 **Sources:** [A16 .600 target](configs/a16/OP13-6.6.118.json),
 [experimental feature config](experimental/oos17-6.6.118/features.fragment),

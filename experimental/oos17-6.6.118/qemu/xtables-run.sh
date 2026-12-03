@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-if [[ $# != 4 || ( $1 != ttl-hl && $1 != ipset ) ]]; then
-  echo "Usage: $0 {ttl-hl|ipset} r2-rc1-Image candidate-Image new-evidence-directory" >&2
+if [[ $# != 4 || ( $1 != ttl-hl && $1 != ipset && $1 != nat6 ) ]]; then
+  echo "Usage: $0 {ttl-hl|ipset|nat6} r2-rc1-Image candidate-Image new-evidence-directory" >&2
   exit 2
 fi
 feature=$1

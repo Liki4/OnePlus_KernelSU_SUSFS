@@ -14,7 +14,9 @@ KSUN_SUSFS = Path(__file__).with_name("ksun-susfs.fragment")
 R2 = "ksun-susfs-r2-rc1"
 TTL_HL = "ksun-susfs-r2-ttl-hl"
 IPSET = "ksun-susfs-r2-ipset"
-R2_PROFILES = (R2, TTL_HL, IPSET)
+NAT6 = "ksun-susfs-r2-nat6"
+R2_PROFILES = (R2, TTL_HL, IPSET, NAT6)
+NAT6_KEYS = {"CONFIG_IP6_NF_NAT", "CONFIG_IP6_NF_TARGET_MASQUERADE"}
 TTL_HL_KEYS = {
     "CONFIG_IP_NF_TARGET_TTL",
     "CONFIG_IP6_NF_TARGET_HL",
@@ -96,6 +98,9 @@ def verify(image, symvers, profile="baseline", config_out=None):
         required.add("CONFIG_NET_SCH_CAKE=y")
     if profile == TTL_HL:
         required.update(key + "=y" for key in TTL_HL_KEYS)
+    if profile == NAT6:
+        required.update(key + "=y" for key in NAT6_KEYS)
+        required.update(("CONFIG_NF_NAT=y", "CONFIG_NETFILTER_XT_NAT=y", "CONFIG_NETFILTER_XT_TARGET_MASQUERADE=y"))
     if profile == IPSET:
         ipset_options = set(FEATURES.with_name("ipset.fragment").read_text().splitlines())
         required.update(ipset_options)
@@ -109,6 +114,8 @@ def verify(image, symvers, profile="baseline", config_out=None):
         }
         forbidden.update(feature_keys - PRESERVED_STOCK_FEATURES)
         forbidden.update(TTL_HL_KEYS)
+        if profile == NAT6:
+            forbidden.add("CONFIG_IP6_NF_TARGET_NPT")
         if profile in PIE_PROFILES:
             forbidden.discard(PIE)
         if profile in ("ksun-susfs-fq-pie",) + R2_PROFILES:
@@ -121,6 +128,8 @@ def verify(image, symvers, profile="baseline", config_out=None):
             forbidden.difference_update(TTL_HL_KEYS)
         if profile == IPSET:
             forbidden.difference_update(line.partition("=")[0] for line in ipset_options)
+        if profile == NAT6:
+            forbidden.difference_update(NAT6_KEYS)
         if active.intersection(forbidden):
             raise ValueError("feature options enabled in stock-like profile")
     if profile == "features-bbr3":

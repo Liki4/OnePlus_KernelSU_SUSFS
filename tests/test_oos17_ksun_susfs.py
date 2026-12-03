@@ -344,6 +344,57 @@ class VerifyKsunSusfsTest(unittest.TestCase):
                     self.run_verify(config, profile=profile)
 
 
+    def nat6_config(self, extra=(), omit=()):
+        five = (
+            'CONFIG_NF_NAT=y',
+            'CONFIG_NETFILTER_XT_NAT=y',
+            'CONFIG_NETFILTER_XT_TARGET_MASQUERADE=y',
+            'CONFIG_IP6_NF_NAT=y',
+            'CONFIG_IP6_NF_TARGET_MASQUERADE=y',
+        )
+        return self.r2_config(extra=five + tuple(extra), omit=omit)
+
+    def test_valid_ksun_susfs_r2_nat6_image_passes(self):
+        self.run_verify(self.nat6_config(), profile='ksun-susfs-r2-nat6')
+
+    def test_nat6_profile_rejects_missing_nat_root_or_cake(self):
+        missing_options = (
+            'CONFIG_NF_NAT=y',
+            'CONFIG_NETFILTER_XT_NAT=y',
+            'CONFIG_NETFILTER_XT_TARGET_MASQUERADE=y',
+            'CONFIG_IP6_NF_NAT=y',
+            'CONFIG_IP6_NF_TARGET_MASQUERADE=y',
+            'CONFIG_KSU=y',
+            'CONFIG_NET_SCH_CAKE=y',
+        )
+        for missing in missing_options:
+            with self.subTest(missing=missing):
+                with self.assertRaises(ValueError):
+                    self.run_verify(self.nat6_config(omit=(missing,)), profile='ksun-susfs-r2-nat6')
+
+    def test_nat6_profile_rejects_unrelated_options(self):
+        for option in (
+            'CONFIG_IP_NF_TARGET_TTL=y',
+            'CONFIG_NETFILTER_XT_TARGET_HL=y',
+            'CONFIG_IP_SET=y',
+            'CONFIG_IP6_NF_TARGET_NPT=y',
+        ):
+            with self.subTest(option=option):
+                with self.assertRaises(ValueError):
+                    self.run_verify(self.nat6_config(extra=(option,)), profile='ksun-susfs-r2-nat6')
+
+    def test_r2_ttl_ipset_profiles_reject_nat6(self):
+        nat_flag = ('CONFIG_IP6_NF_NAT=y',)
+        for profile, config in (
+            ('ksun-susfs-r2-rc1', self.r2_config(extra=nat_flag)),
+            ('ksun-susfs-r2-ttl-hl', self.ttl_hl_config(extra=nat_flag)),
+            ('ksun-susfs-r2-ipset', self.ipset_config(extra=nat_flag)),
+        ):
+            with self.subTest(profile=profile):
+                with self.assertRaises(ValueError):
+                    self.run_verify(config, profile=profile)
+
+
 BOOT_HDR = struct.Struct('<8s9I1536sI')
 
 
@@ -449,6 +500,9 @@ class PipelineStaticTest(unittest.TestCase):
     def test_ttl_hl_fragment_exact_lines(self):
         self.assertEqual((TARGET / 'ttl-hl.fragment').read_text().splitlines(),
                          ['CONFIG_IP_NF_TARGET_TTL=y', 'CONFIG_IP6_NF_TARGET_HL=y'])
+
+    def test_nat6_fragment_exact_lines(self):
+        self.assertEqual((TARGET / 'nat6.fragment').read_text().splitlines(), ['CONFIG_IP6_NF_NAT=y', 'CONFIG_IP6_NF_TARGET_MASQUERADE=y'])
 
     def test_ipset_fragment_exact_entries_and_limit(self):
         lines = [

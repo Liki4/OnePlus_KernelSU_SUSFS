@@ -64,8 +64,8 @@ experiment already pins WildKernels/kernel_patches at `70c394f1` and
 | 4 | tmpfs xattrs and POSIX ACLs | Basic tmpfs yes; these extensions no | Both options are included in r2-rc1. The earlier tmpfs-only candidate demonstrated inheritance and two-UID access in QEMU, not Android policy. |
 | 5 | IPv4 TTL / IPv6 hop-limit | Match yes; rewrite targets no (also absent in r2-rc1) | Separate `ksun-susfs-r2-ttl-hl` candidate passed IPv4/IPv6 receiver checks with and without a rule. Local AK3 + boot; no phone or forwarding test. |
 | 6 | Legacy IP sets (ipset/xt_set) | No (also absent in r2-rc1) | Separate `ksun-susfs-r2-ipset` candidate: all 16 types created/destroyed; `hash:ip` membership controlled actual IPv4/IPv6 UDP rule hits. QEMU only. |
-| 7 (next) | Legacy IPv6 NAT and masquerade | Generic NAT yes; `ip6tables` NAT no | Combined kernel exposed the IPv6 NAT table. Next verify the translated source address at a receiver and reply delivery to the original sender; no claim about stock Android tethering. |
-| 8 | NTSync (Wine/compatibility runtimes) | No | Upstream backport + config. Non-root `features-guard` QEMU created/read a semaphore. Check wait/wake and access from the intended Android client under enforcing SELinux. |
+| 7 | Legacy IPv6 NAT and masquerade | Generic NAT yes; `ip6tables` NAT no (also absent in r2-rc1) | Separate `ksun-susfs-r2-nat6` candidate: receiver observed translated IPv6 source; UDP reply reached original sender. QEMU only, not Android tethering. |
+| 8 (next) | NTSync (Wine/compatibility runtimes) | No | Upstream backport + config. Non-root `features-guard` QEMU created/read a semaphore. Check wait/wake and access from the intended Android client under enforcing SELinux. |
 | 9 | Baseband Guard | No | In `features-guard` the LSM registered beside SELinux; enforcement is not established. Test policy against disposable virtual devices, not phone partitions. |
 | 10 | USB SDP 900 mA override | No project override | Experimental opt-in switch verified **off** by default. Actual USB port/current negotiation needs suitable hardware before promotion. |
 | 11 | HMBIRD / Fengchi SCX scheduling | Vendor module present; live DT selects `HMBIRD_OGKI`; active scheduling unverified | The stock module's OGKI init branch calls `hmbird_minidump_init`, not the GKI branch's `scx_init`. The three probed state nodes were unavailable. Preserve vendor behavior; do not port A16 or force GKI on this evidence. |
@@ -183,6 +183,29 @@ SUSFS v2.4.0/GKI probe passed. Local AK3, standalone boot image and arm64
 `magiskboot` repack carry the tested Image SHA-256
 `b9daad54d963066c040cb283402451b2dea73499333c5454ea2dfb5bfcee6a65`.
 Not flashed or published.
+
+**IPv6 NAT control:** In the [NAT6 probe](experimental/oos17-6.6.118/qemu/nat6-init.go),
+two endpoint namespaces connect via veth pairs to a router entirely inside
+one VM with no external NIC. Both kernels routed unmodified IPv6 UDP in both
+directions. On r2-rc1 the legacy `nat` table was absent and rule installation
+failed. On the candidate, the server replied to the source it actually saw:
+
+| Candidate phase | Source observed by server | Reply |
+| --- | --- | --- |
+| Before rule | Client `2001:db8:1::2` | Received by client |
+| `POSTROUTING` MASQUERADE active | Router egress `2001:db8:2::1` | Received on the original client socket (`[2001:db8:1::2]:41002`) |
+| Rule deleted, new flow | Client `2001:db8:1::2` | Received by client |
+
+Each phase used a fresh source port to avoid reusing a conntrack entry.
+Only `IP6_NF_NAT` and `IP6_NF_TARGET_MASQUERADE` were enabled relative to
+r2-rc1; `IP6_NF_TARGET_NPT` became visible but stayed off. Generic NAT was
+already built in. All 9,450 exports match r2 byte for byte. Four stock
+modules loaded and SUSFS v2.4.0/GKI passed on the candidate. The AK3,
+standalone boot image and arm64 `magiskboot` repack contain the tested Image
+`6fc477c9d86541dfeeb8fe44d7da60555741db408b606d2538570b3f35377134`.
+No real-device, Android tethering, carrier, or other NAT-mode test; no
+flashing or publication. Items 5, 6 and 7 are sibling candidates, not a
+cumulative upgrade to r2-rc1.
 
 **Sources:** [A16 .600 target](configs/a16/OP13-6.6.118.json),
 [experimental feature config](experimental/oos17-6.6.118/features.fragment),

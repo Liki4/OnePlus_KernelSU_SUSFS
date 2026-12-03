@@ -2,14 +2,14 @@
 set -euo pipefail
 
 if [[ $# != 2 && $# != 3 ]]; then
-  echo "Usage: bash pack-ak3.sh <Image> <out-zip> [ksun-susfs|ksun-susfs-pie|ksun-susfs-fq-pie|ksun-susfs-tmpfs|ksun-susfs-r2-rc1|ksun-susfs-r2-ttl-hl|ksun-susfs-r2-ipset]" >&2
+  echo "Usage: bash pack-ak3.sh <Image> <out-zip> [ksun-susfs|ksun-susfs-pie|ksun-susfs-fq-pie|ksun-susfs-tmpfs|ksun-susfs-r2-rc1|ksun-susfs-r2-ttl-hl|ksun-susfs-r2-ipset|ksun-susfs-r2-nat6]" >&2
   exit 2
 fi
 
 image=$(realpath "$1")
 outzip=$(realpath -m "$2")
 profile=${3:-ksun-susfs}
-if [[ $profile != ksun-susfs && $profile != ksun-susfs-pie && $profile != ksun-susfs-fq-pie && $profile != ksun-susfs-tmpfs && $profile != ksun-susfs-r2-rc1 && $profile != ksun-susfs-r2-ttl-hl && $profile != ksun-susfs-r2-ipset ]]; then
+if [[ $profile != ksun-susfs && $profile != ksun-susfs-pie && $profile != ksun-susfs-fq-pie && $profile != ksun-susfs-tmpfs && $profile != ksun-susfs-r2-rc1 && $profile != ksun-susfs-r2-ttl-hl && $profile != ksun-susfs-r2-ipset && $profile != ksun-susfs-r2-nat6 ]]; then
   echo "ERROR: unsupported profile: $profile" >&2
   exit 2
 fi
@@ -72,6 +72,8 @@ elif profile == 'ksun-susfs-r2-ttl-hl':
     kernel_string += ' r2 + TTL/HL (rc1)'
 elif profile == 'ksun-susfs-r2-ipset':
     kernel_string += ' r2 + IP sets/xt_set (rc1)'
+elif profile == 'ksun-susfs-r2-nat6':
+    kernel_string += ' r2 + IPv6 NAT/MASQUERADE (rc1)'
 values = {
     'do.check_boot_version': '1',
     'kernel.string': kernel_string,

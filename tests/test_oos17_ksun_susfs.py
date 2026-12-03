@@ -186,6 +186,30 @@ class VerifyKsunSusfsTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.run_verify(valid_config(self.verify_mod, extra=('CONFIG_NET_SCH_PIE=y',)))
 
+    def tmpfs_config(self, extra=(), omit=()):
+        base = tuple(x for x in PIE_CONFIG if x != 'CONFIG_NET_SCH_PIE=y')
+        two = ('CONFIG_TMPFS_XATTR=y', 'CONFIG_TMPFS_POSIX_ACL=y')
+        return valid_config(self.verify_mod, extra=base + two + tuple(extra), omit=omit)
+
+    def test_valid_ksun_susfs_tmpfs_image_passes(self):
+        self.run_verify(self.tmpfs_config(), profile='ksun-susfs-tmpfs')
+
+    def test_tmpfs_profile_rejects_missing_settings_or_ksu(self):
+        for missing in ('CONFIG_TMPFS_XATTR=y', 'CONFIG_TMPFS_POSIX_ACL=y', 'CONFIG_KSU=y'):
+            with self.subTest(missing=missing):
+                with self.assertRaises(ValueError):
+                    self.run_verify(self.tmpfs_config(omit=(missing,)), profile='ksun-susfs-tmpfs')
+
+    def test_tmpfs_profile_rejects_feature_leakage(self):
+        for option in ('CONFIG_NET_SCH_PIE=y', 'CONFIG_NET_SCH_FQ_PIE=y', 'CONFIG_NET_SCH_CAKE=y', 'CONFIG_IP_SET=y'):
+            with self.subTest(option=option):
+                with self.assertRaises(ValueError):
+                    self.run_verify(self.tmpfs_config(extra=(option,)), profile='ksun-susfs-tmpfs')
+
+    def test_plain_ksun_susfs_rejects_tmpfs_candidate_config(self):
+        with self.assertRaises(ValueError):
+            self.run_verify(self.tmpfs_config(), profile='ksun-susfs')
+
 
 BOOT_HDR = struct.Struct('<8s9I1536sI')
 
@@ -285,6 +309,10 @@ class PipelineStaticTest(unittest.TestCase):
         self.assertEqual(set(lines), set(KSUN_CONFIG))
         self.assertEqual(len(lines), len(KSUN_CONFIG))
 
+    def test_tmpfs_fragment_exact_lines(self):
+        self.assertEqual((TARGET / 'tmpfs.fragment').read_text().splitlines(),
+                         ['CONFIG_TMPFS_XATTR=y', 'CONFIG_TMPFS_POSIX_ACL=y'])
+
     def test_qemu_ksun_probe_and_packaging_scripts_exist(self):
         qemu = (TARGET / 'qemu/ksun-init.c').read_text()
         run = (TARGET / 'qemu/run.sh').read_text()
@@ -293,7 +321,7 @@ class PipelineStaticTest(unittest.TestCase):
         self.assertIn('0xDEADBEEF', qemu)
         self.assertIn('0xFAFAFAFA', qemu)
         self.assertIn('OP13-KSUN-SUSFS-PASSED', qemu)
-        self.assertIn('{smoke|btf|ksun|pie|fq-pie}', run)
+        self.assertIn('{smoke|btf|ksun|pie|fq-pie|tmpfs}', run)
         self.assertIn('OP13-KSUN-SUSFS-PASSED', run)
         self.assertIn('e1e9dce98430c5c6f231f7094a8c7f4ecaf50948', ak3)
         self.assertIn('OP13-6.6.118_A17_202.txt', ak3)

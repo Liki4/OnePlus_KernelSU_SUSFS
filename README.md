@@ -17,8 +17,9 @@ Every target is pinned to an exact kernel version and exact OnePlusOSS commit SH
 The normal A15/A16 release matrix covers the five targets above. The OP13 GLO
 17.0.0.102 and 17.0.1.202 stock kernels share the same GKI pin.
 The separate OOS 17 workflow offers experimental `baseline`, `features`,
-`features-guard`, `ksun-susfs`, `ksun-susfs-pie`, `ksun-susfs-fq-pie`, and an isolated `features-bbr3`
-diagnostic profile. The `.202` [root-only r1 prerelease](https://github.com/Liki4/OnePlus_KernelSU_SUSFS/releases/tag/oos17-17.0.1.202-r1)
+`features-guard`, `ksun-susfs`, `ksun-susfs-pie`, `ksun-susfs-fq-pie`,
+`ksun-susfs-tmpfs`, and an isolated `features-bbr3` diagnostic profile.
+The `.202` [root-only r1 prerelease](https://github.com/Liki4/OnePlus_KernelSU_SUSFS/releases/tag/oos17-17.0.1.202-r1)
 is separate from the A15/A16 release matrix. PIE and FQ-PIE are optional,
 not default queues. See the [ordered .202 feature matrix](OOS17-FEATURE-MATRIX.md)
 for r1 support, candidate evidence and the remaining queue, and

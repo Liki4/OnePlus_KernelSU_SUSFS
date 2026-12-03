@@ -12,7 +12,9 @@ CERT = "35378257571909317a22f1a71edd672034b86e877874699cea1d317205353d6e"
 FEATURES = Path(__file__).with_name("features.fragment")
 KSUN_SUSFS = Path(__file__).with_name("ksun-susfs.fragment")
 PIE_PROFILES = ("ksun-susfs-pie", "ksun-susfs-fq-pie")
-ROOT_PROFILES = ("ksun-susfs",) + PIE_PROFILES
+TMPFS_PROFILE = "ksun-susfs-tmpfs"
+TMPFS_KEYS = {"CONFIG_TMPFS_XATTR", "CONFIG_TMPFS_POSIX_ACL"}
+ROOT_PROFILES = ("ksun-susfs", TMPFS_PROFILE) + PIE_PROFILES
 PIE = "CONFIG_NET_SCH_PIE"
 FQ_PIE = "CONFIG_NET_SCH_FQ_PIE"
 PIE_REQUIRED = {
@@ -78,19 +80,24 @@ def verify(image, symvers, profile="baseline", config_out=None):
         required.update(PIE_REQUIRED)
     if profile == "ksun-susfs-fq-pie":
         required.add(FQ_PIE + "=y")
+    if profile == TMPFS_PROFILE:
+        required.update(PIE_REQUIRED - {PIE + "=y"})
+        required.update(key + "=y" for key in TMPFS_KEYS)
     if profile in ("baseline",) + ROOT_PROFILES:
         active = {k for k, v in re.findall(r"^(CONFIG_\w+)=([ym])$", config, re.M)}
         forbidden = set(BASELINE_DISABLED)
+        feature_keys = {
+            match.group(1)
+            for line in FEATURES.read_text().splitlines()
+            if (match := re.match(r"^(CONFIG_\w+)=[ym]$", line))
+        }
+        forbidden.update(feature_keys - PRESERVED_STOCK_FEATURES)
         if profile in PIE_PROFILES:
-            feature_keys = {
-                match.group(1)
-                for line in FEATURES.read_text().splitlines()
-                if (match := re.match(r"^(CONFIG_\w+)=[ym]$", line))
-            }
-            forbidden.update(feature_keys - PRESERVED_STOCK_FEATURES)
             forbidden.discard(PIE)
-            if profile == "ksun-susfs-fq-pie":
-                forbidden.discard(FQ_PIE)
+        if profile == "ksun-susfs-fq-pie":
+            forbidden.discard(FQ_PIE)
+        if profile == TMPFS_PROFILE:
+            forbidden.difference_update(TMPFS_KEYS)
         if active.intersection(forbidden):
             raise ValueError("feature options enabled in stock-like profile")
     if profile == "features-bbr3":

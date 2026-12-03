@@ -26,8 +26,8 @@ experiment already pins WildKernels/kernel_patches at `70c394f1` and
 | 1 | CAKE | No | Isolated CAKE QEMU candidate counted real UDP traffic; withheld, not a published or device-validated feature. Park this candidate. |
 | 2 | PIE | No | PIE-only local candidate `cc53931`: r1 rejected the attach; candidate delivered 8 packets and `packets_in` advanced by 8. Local AK3/boot pair; no device test. |
 | 3 | FQ-PIE (requires PIE) | No | Local root candidate, one config switch beyond PIE. Its enqueue counters and flow activations advanced; PIE-only control rejected `fq_pie`. |
-| 4 | tmpfs xattrs and POSIX ACLs | Basic tmpfs yes; these extensions no | Config only. Combined experiment round-tripped a `trusted.*` xattr as VM root; ACL was configured, not behavior-tested. Verify inheritance and access as another UID. |
-| 5 | IPv4 TTL / IPv6 hop-limit | Match yes; rewrite targets no | Config only. Stock `ttl`/`hl` matches and experimental `TTL`/`HL` targets were queried live. Confirm actual rewritten packet fields on disposable links. |
+| 4 | tmpfs xattrs and POSIX ACLs | Basic tmpfs yes; these extensions no | The r1-based `ksun-susfs-tmpfs` candidate passed xattr round-trip, default ACL inheritance and two-UID access checks in QEMU. Local AK3 and boot image; not device-tested. |
+| 5 | IPv4 TTL / IPv6 hop-limit | Match yes; rewrite targets no | The two target switches select one shared implementation. Keep the existing matches; verify both rewritten fields at a receiving socket, not just target registration. |
 | 6 | Legacy IP sets (ipset/xt_set) | No | Config only. Combined kernel reported protocol v7. Next prove set create/add/test and packet matching, separately from IPv6 NAT. |
 | 7 | Legacy IPv6 NAT and masquerade | Generic NAT yes; `ip6tables` NAT no | Config only. Combined kernel exposed the IPv6 NAT table and configured masquerade. Check actual translation/reply traffic; not a claim about stock Android tethering. |
 | 8 | NTSync (Wine/compatibility runtimes) | No | Upstream backport + config. Non-root `features-guard` QEMU created/read a semaphore. Check wait/wake and access from the intended Android client under enforcing SELinux. |
@@ -85,6 +85,30 @@ delivered all eight numbered datagrams from two sockets, counted
 count of distinct flows and this is not a fairness benchmark. A separate
 boot of the same Image passed the four unforced stock module loads and
 the SUSFS `v2.4.0`/`GKI` probes. No on-device validation or publication.
+
+**tmpfs comparison:** On a private QEMU tmpfs, r1 (`bec85596`) returned
+`EOPNOTSUPP` for both `user.op13_probe` and `system.posix_acl_default`.
+The dedicated candidate (`234ff8181ade84bf5c27c7c9d7cbdea0f041850912dfa0dbbe035a20fd7768b7`)
+round-tripped the user xattr and its new file's access ACL matched the
+parent directory's default ACL byte for byte. Without supplementary groups
+or effective capabilities, UID 21001 could read but not write the file;
+UID 21002 could do neither. The combined `features` Image (`775a57f7`)
+also passed, but was not used as the candidate. These are guest filesystem
+checks, not Android SELinux or app-access tests.
+
+The dedicated Image differs from r1's embedded config only in
+`CONFIG_TMPFS_XATTR=y` and `CONFIG_TMPFS_POSIX_ACL=y`. All 9,450 export
+rows match r1 byte for byte. A separate boot of that Image loaded the four
+stock modules without forcing them and passed the SUSFS v2.4.0/GKI probes.
+The local AK3, standalone v4 boot image and arm64 `magiskboot` repack all
+contain that Image. Nothing was flashed or published.
+
+**Next network control:** In [r37 IPv4 Kconfig](https://android.googlesource.com/kernel/common/+/c4127a25dcf3c8923daffa62632816f6acf0e135/net/ipv4/netfilter/Kconfig#277)
+and [IPv6 Kconfig](https://android.googlesource.com/kernel/common/+/c4127a25dcf3c8923daffa62632816f6acf0e135/net/ipv6/netfilter/Kconfig#177),
+`IP_NF_TARGET_TTL` and `IP6_NF_TARGET_HL` both select `NETFILTER_XT_TARGET_HL`.
+r1 already has both mangle tables and registered matches. Compare received
+IPv4 TTL and IPv6 hop limit before and after installing test rules in an
+isolated guest; no phone rules, tethering claims, or new match options.
 
 **Sources:** [A16 .600 target](configs/a16/OP13-6.6.118.json),
 [experimental feature config](experimental/oos17-6.6.118/features.fragment),

@@ -6,7 +6,7 @@ on:
       profile:
         type: choice
         description: Build stock-like baseline or apply the pinned .202 feature patches
-        options: [baseline, features, features-guard, features-bbr3, ksun-susfs, ksun-susfs-pie, ksun-susfs-fq-pie]
+        options: [baseline, features, features-guard, features-bbr3, ksun-susfs, ksun-susfs-pie, ksun-susfs-fq-pie, ksun-susfs-tmpfs]
         default: baseline
         required: true
 
@@ -45,11 +45,11 @@ jobs:
           test "$(git -C common rev-parse HEAD)" = c4127a25dcf3c8923daffa62632816f6acf0e135
 
       - name: Apply pinned KSUN 33355 + SUSFS v2.4.0 integration
-        if: inputs.profile == 'ksun-susfs' || inputs.profile == 'ksun-susfs-pie' || inputs.profile == 'ksun-susfs-fq-pie'
+        if: inputs.profile == 'ksun-susfs' || inputs.profile == 'ksun-susfs-pie' || inputs.profile == 'ksun-susfs-fq-pie' || inputs.profile == 'ksun-susfs-tmpfs'
         run: bash "$GITHUB_WORKSPACE/$TARGET/apply-ksun-susfs.sh" "$RUNNER_TEMP/ack/common"
 
       - name: Apply checksummed .202 feature patches
-        if: inputs.profile != 'baseline' && inputs.profile != 'ksun-susfs' && inputs.profile != 'ksun-susfs-pie' && inputs.profile != 'ksun-susfs-fq-pie'
+        if: inputs.profile != 'baseline' && inputs.profile != 'ksun-susfs' && inputs.profile != 'ksun-susfs-pie' && inputs.profile != 'ksun-susfs-fq-pie' && inputs.profile != 'ksun-susfs-tmpfs'
         run: bash "$GITHUB_WORKSPACE/$TARGET/apply-features.sh" "$RUNNER_TEMP/ack/common" "$PROFILE"
 
       - name: Build arm64 4K with the stock GKI module signer trusted
@@ -60,13 +60,16 @@ jobs:
           cd "$RUNNER_TEMP/ack"
           cp "$target/gki-module-signer.pem" common/certs/op13-r37.pem
           printf '%s\n' 'CONFIG_SYSTEM_TRUSTED_KEYS="certs/op13-r37.pem"' > common/op13-r37.fragment
-          if [[ "$PROFILE" == ksun-susfs || "$PROFILE" == ksun-susfs-pie || "$PROFILE" == ksun-susfs-fq-pie ]]; then
+          if [[ "$PROFILE" == ksun-susfs || "$PROFILE" == ksun-susfs-pie || "$PROFILE" == ksun-susfs-fq-pie || "$PROFILE" == ksun-susfs-tmpfs ]]; then
             cat "$target/ksun-susfs.fragment" >> common/op13-r37.fragment
             if [[ "$PROFILE" == ksun-susfs-pie || "$PROFILE" == ksun-susfs-fq-pie ]]; then
               cat "$target/pie.fragment" >> common/op13-r37.fragment
             fi
             if [[ "$PROFILE" == ksun-susfs-fq-pie ]]; then
               cat "$target/fq-pie.fragment" >> common/op13-r37.fragment
+            fi
+            if [[ "$PROFILE" == ksun-susfs-tmpfs ]]; then
+              cat "$target/tmpfs.fragment" >> common/op13-r37.fragment
             fi
             printf '%s\n' 'CONFIG_LOCALVERSION="-Liki4Kernel-4k"' >> common/op13-r37.fragment
           elif [[ "$PROFILE" != baseline ]]; then
@@ -93,12 +96,14 @@ jobs:
           python3 "$GITHUB_WORKSPACE/$TARGET/verify.py" Image kernel_aarch64_Module.symvers \
             --profile "$PROFILE" --config-out kernel.config
           sha256sum Image kernel_aarch64_Module.symvers kernel.config > SHA256SUMS
-          if [[ "$PROFILE" == ksun-susfs || "$PROFILE" == ksun-susfs-pie || "$PROFILE" == ksun-susfs-fq-pie ]]; then
+          if [[ "$PROFILE" == ksun-susfs || "$PROFILE" == ksun-susfs-pie || "$PROFILE" == ksun-susfs-fq-pie || "$PROFILE" == ksun-susfs-tmpfs ]]; then
             zip_name='Liki4Kernel_OP13_A17_202_android15-6.6.118_KSUN_33355_SuSFS_v2.4.0.zip'
             if [[ "$PROFILE" == ksun-susfs-pie ]]; then
               zip_name=${zip_name%.zip}_PIE_rc1.zip
             elif [[ "$PROFILE" == ksun-susfs-fq-pie ]]; then
               zip_name=${zip_name%.zip}_FQ-PIE_rc1.zip
+            elif [[ "$PROFILE" == ksun-susfs-tmpfs ]]; then
+              zip_name=${zip_name%.zip}_TMPFS_rc1.zip
             fi
             bash "$GITHUB_WORKSPACE/$TARGET/pack-ak3.sh" Image "$zip_name" "$PROFILE"
             sha256sum "$zip_name" >> SHA256SUMS
@@ -106,7 +111,7 @@ jobs:
           fi
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
-        if: inputs.profile != 'ksun-susfs' && inputs.profile != 'ksun-susfs-pie' && inputs.profile != 'ksun-susfs-fq-pie'
+        if: inputs.profile != 'ksun-susfs' && inputs.profile != 'ksun-susfs-pie' && inputs.profile != 'ksun-susfs-fq-pie' && inputs.profile != 'ksun-susfs-tmpfs'
         with:
           name: experimental-CPH2653_17.0.1.202-GKI-6.6.118-${{ inputs.profile }}
           path: |
@@ -118,7 +123,7 @@ jobs:
           if-no-files-found: error
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
-        if: inputs.profile == 'ksun-susfs' || inputs.profile == 'ksun-susfs-pie' || inputs.profile == 'ksun-susfs-fq-pie'
+        if: inputs.profile == 'ksun-susfs' || inputs.profile == 'ksun-susfs-pie' || inputs.profile == 'ksun-susfs-fq-pie' || inputs.profile == 'ksun-susfs-tmpfs'
         with:
           name: experimental-CPH2653_17.0.1.202-GKI-6.6.118-${{ inputs.profile }}
           path: |

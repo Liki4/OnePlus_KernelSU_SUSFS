@@ -1,0 +1,82 @@
+# OnePlus 13 CPH2653 GLO: OxygenOS 17.0.1.202 feature matrix
+
+Scope: user-visible features in the A15/A16 project README and `.600`
+build profile, compared to the `.202` stock Image and the **published**
+[`ksun-susfs` r1](https://github.com/Liki4/OnePlus_KernelSU_SUSFS/releases/tag/oos17-17.0.1.202-r1).
+The rightmost column is the engineering queue, **not** a promise to ship
+every patch. A local candidate or a test on a non-root `features` Image
+does not change the support status of r1.
+
+**Config first:** The [.202 ACK source pin](experimental/oos17-6.6.118/manifest_15863337.xml)
+corresponds to Google build 15863337; what the project lacks is matching
+public OnePlus vendor/board source, not the common kernel. WildKernels'
+[pinned OnePlus build action](https://github.com/WildKernels/OnePlus_KernelSU_SUSFS/blob/34eae44087999a2d5d1371b3fb1551fad711d32b/.github/actions/build-kernel/action.yml#L1579-L1687)
+enables the qdiscs, tmpfs extensions, TTL/HL, IP sets and IPv6 NAT
+through defconfig. Reuse the applicable switches in small r37 fragments;
+do not reimplement the features or import an entire A16 configuration.
+NTSync, unlike those features, uses an upstream backport. The `.202`
+experiment already pins WildKernels/kernel_patches at `70c394f1` and
+[checks the input hashes](experimental/oos17-6.6.118/patches.sha256).
+
+| Order | Capability | In published r1 | Best evidence / next action |
+| --- | --- | --- | --- |
+| 0a | KernelSU-Next 3.4.2 (33355), SUSFS 2.4.0, root isolation | Yes, device-tested | Tester also reports enforcing SELinux, working Wi-Fi, mobile data, Bluetooth and storage. Not a guarantee about every app's root detection. |
+| 0b | Stock BBR, FQ and FQ-CoDel | Built in; BBR is selectable, not default | Stock QEMU socket switched to BBR. r1 keeps CUBIC as its configured TCP default. Keep all three; don't replace network defaults. |
+| 0c | Unicode normalization vs. A16 Unicode bypass patch | Stock normalization yes; bypass patch deliberately omitted | Stock length/cursor agreed for the tested zero-width-space input. The proposed patch made them disagree; do not port it. |
+| 1 | CAKE | No | Isolated CAKE QEMU candidate counted real UDP traffic; withheld, not a published or device-validated feature. Park this candidate. |
+| 2 | PIE | No | PIE-only local candidate `cc53931`: r1 rejected the attach; candidate delivered 8 packets and `packets_in` advanced by 8. Local AK3/boot pair; no device test. |
+| 3 | FQ-PIE (requires PIE) | No | Local root candidate, one config switch beyond PIE. Its enqueue counters and flow activations advanced; PIE-only control rejected `fq_pie`. |
+| 4 | tmpfs xattrs and POSIX ACLs | Basic tmpfs yes; these extensions no | Config only. Combined experiment round-tripped a `trusted.*` xattr as VM root; ACL was configured, not behavior-tested. Verify inheritance and access as another UID. |
+| 5 | IPv4 TTL / IPv6 hop-limit | Match yes; rewrite targets no | Config only. Stock `ttl`/`hl` matches and experimental `TTL`/`HL` targets were queried live. Confirm actual rewritten packet fields on disposable links. |
+| 6 | Legacy IP sets (ipset/xt_set) | No | Config only. Combined kernel reported protocol v7. Next prove set create/add/test and packet matching, separately from IPv6 NAT. |
+| 7 | Legacy IPv6 NAT and masquerade | Generic NAT yes; `ip6tables` NAT no | Config only. Combined kernel exposed the IPv6 NAT table and configured masquerade. Check actual translation/reply traffic; not a claim about stock Android tethering. |
+| 8 | NTSync (Wine/compatibility runtimes) | No | Upstream backport + config. Non-root `features-guard` QEMU created/read a semaphore. Check wait/wake and access from the intended Android client under enforcing SELinux. |
+| 9 | Baseband Guard | No | In `features-guard` the LSM registered beside SELinux; enforcement is not established. Test policy against disposable virtual devices, not phone partitions. |
+| 10 | USB SDP 900 mA override | No project override | Experimental opt-in switch verified **off** by default. Actual USB port/current negotiation needs suitable hardware before promotion. |
+| 11 | HMBIRD / Fengchi SCX scheduling | Stock vendor component present; active path unknown | Firmware includes the module and multiple DT overlays. Read live DT and scheduler state before judging parity; do not transplant A16 or force a property. |
+| 12 | Droidspaces container support | Partial prerequisites only | UTS/net namespaces present; user/PID namespaces, SysV IPC and POSIX mqueues disabled. Test a real container and vendor ABI before claiming support. |
+| 13 | BBRv3 (distinct from stock BBR) | No | Diagnostic backport changes TCP data layouts (`rate_sample` 72 to 88 bytes). Current port excluded; revisit only with a stock-layout-compatible approach. |
+| 14 | ThinLTO / project MLGO flags / Oryon-1 tuning | A16 tuning profile not adopted | Keep r37 clang r510928 and `LTO_NONE`; require performance, thermal, battery and compatibility comparisons before changing the compiler profile. |
+| 15 | General optimization patches | A16 patch set not integrated | Memory/string ops, scheduler/wakeup, filesystem writeback and network tweaks are separate hypotheses. Benchmark individually; no blanket performance claim. |
+
+**Outside the active queue:** classic KernelSU is an A15/A16 alternative,
+not the selected `.202` root implementation. The A16 module overlay /
+blacklist, extra ADB/JDWP and config-display patches are not part of `.202`
+r1 parity by default. Preserve the signed OTA modules and do not infer a
+need for extra root-policy changes from an old build option.
+
+**Delivery is separate from feature support:** r1 has an AK3 and a
+standalone `.202` boot image; r1 CI independently rebuilt the kernel.
+Candidates are local, optional and not upgrades to the published tag.
+Kernel support for a queue does not mean Android selected it on Wi-Fi
+or cellular, or that latency or throughput improved.
+
+**Read-only device check** (run from the repository root in a host shell):
+
+```sh
+adb shell -T 'su -c sh' < experimental/oos17-6.6.118/adb-baseline.sh > oos17-r1-report.txt
+```
+
+Without root, substitute `adb shell -T sh`; some reads may be unavailable.
+Send the report ending in `OP13-BASELINE-DONE`. No device-side files,
+network rules, queue changes or charging writes are needed. Prefer an
+attached queue or a live enable flag over a config flag as evidence of
+current use. A missing path/tool or an unlisted proc entry is not proof
+that the kernel lacks a feature. This snapshot cannot test ACL semantics,
+NAT translations, actual charge current or container compatibility.
+
+**FQ-PIE control:** Image `ee6fc03ce9ea855887872be6ecde501ce43eb06f2c7f30a0cdc0a8c1b59f2c3a`
+was booted in a NIC-less VM. PIE-only Image `8d0ee7b2` rejected the
+`fq_pie` attach with `ENOENT`. The new Image retained `pfifo_fast`,
+delivered all eight numbered datagrams from two sockets, counted
+8 enqueues / 368 bytes and 8 flow activations. Activations are not a
+count of distinct flows and this is not a fairness benchmark. A separate
+boot of the same Image passed the four unforced stock module loads and
+the SUSFS `v2.4.0`/`GKI` probes. No on-device validation or publication.
+
+**Sources:** [A16 .600 target](configs/a16/OP13-6.6.118.json),
+[experimental feature config](experimental/oos17-6.6.118/features.fragment),
+[stock/candidate evidence and PIE run](OOS17-COMPATIBILITY.md),
+[pinned root config](experimental/oos17-6.6.118/ksun-susfs.fragment).
+CAKE results are on the independent local branch `oos17-202-cake-candidate`
+at `0f3c798`. The optional experimental profiles are not a combined release.

@@ -2,14 +2,14 @@
 set -euo pipefail
 
 if [[ $# != 2 && $# != 3 ]]; then
-  echo "Usage: bash pack-ak3.sh <Image> <out-zip> [ksun-susfs|ksun-susfs-pie]" >&2
+  echo "Usage: bash pack-ak3.sh <Image> <out-zip> [ksun-susfs|ksun-susfs-pie|ksun-susfs-fq-pie]" >&2
   exit 2
 fi
 
 image=$(realpath "$1")
 outzip=$(realpath -m "$2")
 profile=${3:-ksun-susfs}
-if [[ $profile != ksun-susfs && $profile != ksun-susfs-pie ]]; then
+if [[ $profile != ksun-susfs && $profile != ksun-susfs-pie && $profile != ksun-susfs-fq-pie ]]; then
   echo "ERROR: unsupported profile: $profile" >&2
   exit 2
 fi
@@ -48,8 +48,8 @@ ksu_type=KSUN
 ksu_version=33355
 susfs_version=v2.4.0
 INFO
-if [[ $profile == ksun-susfs-pie ]]; then
-  printf '%s\n' 'profile=ksun-susfs-pie' >> "$tmp/pkg/OP13-6.6.118_A17_202.txt"
+if [[ $profile == ksun-susfs-pie || $profile == ksun-susfs-fq-pie ]]; then
+  printf 'profile=%s\n' "$profile" >> "$tmp/pkg/OP13-6.6.118_A17_202.txt"
 fi
 
 python3 - "$tmp/pkg/anykernel.sh" "$profile" <<'PY'
@@ -62,6 +62,8 @@ text = path.read_text()
 kernel_string = 'Liki4Kernel OP13 OOS 17 (.202) KSUN 33355 + SUSFS v2.4.0'
 if profile == 'ksun-susfs-pie':
     kernel_string += ' + PIE (rc1)'
+elif profile == 'ksun-susfs-fq-pie':
+    kernel_string += ' + FQ-PIE (rc1)'
 values = {
     'do.check_boot_version': '1',
     'kernel.string': kernel_string,

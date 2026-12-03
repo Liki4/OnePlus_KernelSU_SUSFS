@@ -157,6 +157,31 @@ class VerifyKsunSusfsTest(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     self.run_verify(self.pie_config(extra=(option,)), profile='ksun-susfs-pie')
 
+    def fq_pie_config(self, extra=(), omit=()):
+        return self.pie_config(extra=('CONFIG_NET_SCH_FQ_PIE=y',) + tuple(extra), omit=omit)
+
+    def test_valid_ksun_susfs_fq_pie_image_passes(self):
+        self.run_verify(self.fq_pie_config(), profile='ksun-susfs-fq-pie')
+
+    def test_fq_pie_profile_rejects_missing_or_module_fq_pie(self):
+        with self.assertRaisesRegex(ValueError, 'missing effective config'):
+            self.run_verify(self.fq_pie_config(omit=('CONFIG_NET_SCH_FQ_PIE=y',)), profile='ksun-susfs-fq-pie')
+        config = self.fq_pie_config(omit=('CONFIG_NET_SCH_FQ_PIE=y',), extra=('CONFIG_NET_SCH_FQ_PIE=m',))
+        with self.assertRaises(ValueError):
+            self.run_verify(config, profile='ksun-susfs-fq-pie')
+
+    def test_fq_pie_profile_rejects_missing_pie(self):
+        with self.assertRaisesRegex(ValueError, 'missing effective config'):
+            self.run_verify(self.fq_pie_config(omit=('CONFIG_NET_SCH_PIE=y',)), profile='ksun-susfs-fq-pie')
+
+    def test_fq_pie_profile_rejects_cake(self):
+        with self.assertRaises(ValueError):
+            self.run_verify(self.fq_pie_config(extra=('CONFIG_NET_SCH_CAKE=y',)), profile='ksun-susfs-fq-pie')
+
+    def test_pie_profile_rejects_fq_pie_image(self):
+        with self.assertRaises(ValueError):
+            self.run_verify(self.fq_pie_config(), profile='ksun-susfs-pie')
+
     def test_plain_ksun_susfs_rejects_pie(self):
         with self.assertRaises(ValueError):
             self.run_verify(valid_config(self.verify_mod, extra=('CONFIG_NET_SCH_PIE=y',)))
@@ -268,7 +293,7 @@ class PipelineStaticTest(unittest.TestCase):
         self.assertIn('0xDEADBEEF', qemu)
         self.assertIn('0xFAFAFAFA', qemu)
         self.assertIn('OP13-KSUN-SUSFS-PASSED', qemu)
-        self.assertIn('{smoke|btf|ksun|pie}', run)
+        self.assertIn('{smoke|btf|ksun|pie|fq-pie}', run)
         self.assertIn('OP13-KSUN-SUSFS-PASSED', run)
         self.assertIn('e1e9dce98430c5c6f231f7094a8c7f4ecaf50948', ak3)
         self.assertIn('OP13-6.6.118_A17_202.txt', ak3)

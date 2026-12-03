@@ -11,8 +11,10 @@ from pathlib import Path
 CERT = "35378257571909317a22f1a71edd672034b86e877874699cea1d317205353d6e"
 FEATURES = Path(__file__).with_name("features.fragment")
 KSUN_SUSFS = Path(__file__).with_name("ksun-susfs.fragment")
-ROOT_PROFILES = ("ksun-susfs", "ksun-susfs-pie")
+PIE_PROFILES = ("ksun-susfs-pie", "ksun-susfs-fq-pie")
+ROOT_PROFILES = ("ksun-susfs",) + PIE_PROFILES
 PIE = "CONFIG_NET_SCH_PIE"
+FQ_PIE = "CONFIG_NET_SCH_FQ_PIE"
 PIE_REQUIRED = {
     PIE + "=y",
     "CONFIG_DEFAULT_CUBIC=y",
@@ -72,12 +74,14 @@ def verify(image, symvers, profile="baseline", config_out=None):
         required.update(KSUN_SUSFS.read_text().splitlines())
     elif profile != "baseline":
         required.update(FEATURES.read_text().splitlines())
-    if profile == "ksun-susfs-pie":
+    if profile in PIE_PROFILES:
         required.update(PIE_REQUIRED)
+    if profile == "ksun-susfs-fq-pie":
+        required.add(FQ_PIE + "=y")
     if profile in ("baseline",) + ROOT_PROFILES:
         active = {k for k, v in re.findall(r"^(CONFIG_\w+)=([ym])$", config, re.M)}
         forbidden = set(BASELINE_DISABLED)
-        if profile == "ksun-susfs-pie":
+        if profile in PIE_PROFILES:
             feature_keys = {
                 match.group(1)
                 for line in FEATURES.read_text().splitlines()
@@ -85,6 +89,8 @@ def verify(image, symvers, profile="baseline", config_out=None):
             }
             forbidden.update(feature_keys - PRESERVED_STOCK_FEATURES)
             forbidden.discard(PIE)
+            if profile == "ksun-susfs-fq-pie":
+                forbidden.discard(FQ_PIE)
         if active.intersection(forbidden):
             raise ValueError("feature options enabled in stock-like profile")
     if profile == "features-bbr3":

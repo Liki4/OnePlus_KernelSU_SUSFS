@@ -15,7 +15,8 @@ R2 = "ksun-susfs-r2-rc1"
 TTL_HL = "ksun-susfs-r2-ttl-hl"
 IPSET = "ksun-susfs-r2-ipset"
 NAT6 = "ksun-susfs-r2-nat6"
-R2_PROFILES = (R2, TTL_HL, IPSET, NAT6)
+R3 = "ksun-susfs-r3-rc1"
+R2_PROFILES = (R2, TTL_HL, IPSET, NAT6, R3)
 NAT6_KEYS = {"CONFIG_IP6_NF_NAT", "CONFIG_IP6_NF_TARGET_MASQUERADE"}
 TTL_HL_KEYS = {
     "CONFIG_IP_NF_TARGET_TTL",
@@ -96,12 +97,14 @@ def verify(image, symvers, profile="baseline", config_out=None):
         required.update(key + "=y" for key in TMPFS_KEYS)
     if profile in R2_PROFILES:
         required.add("CONFIG_NET_SCH_CAKE=y")
-    if profile == TTL_HL:
+    if profile in (TTL_HL, R3):
         required.update(key + "=y" for key in TTL_HL_KEYS)
-    if profile == NAT6:
+    if profile in (NAT6, R3):
         required.update(key + "=y" for key in NAT6_KEYS)
         required.update(("CONFIG_NF_NAT=y", "CONFIG_NETFILTER_XT_NAT=y", "CONFIG_NETFILTER_XT_TARGET_MASQUERADE=y"))
-    if profile == IPSET:
+        if profile == R3:
+            required.add("# CONFIG_NET_EMATCH_IPSET is not set")
+    if profile in (IPSET, R3):
         ipset_options = set(FEATURES.with_name("ipset.fragment").read_text().splitlines())
         required.update(ipset_options)
     if profile in ("baseline",) + ROOT_PROFILES:
@@ -114,7 +117,9 @@ def verify(image, symvers, profile="baseline", config_out=None):
         }
         forbidden.update(feature_keys - PRESERVED_STOCK_FEATURES)
         forbidden.update(TTL_HL_KEYS)
-        if profile == NAT6:
+        if profile == R3:
+            forbidden.add("CONFIG_NET_EMATCH_IPSET")
+        if profile in (NAT6, R3):
             forbidden.add("CONFIG_IP6_NF_TARGET_NPT")
         if profile in PIE_PROFILES:
             forbidden.discard(PIE)
@@ -124,11 +129,11 @@ def verify(image, symvers, profile="baseline", config_out=None):
             forbidden.difference_update(TMPFS_KEYS)
         if profile in R2_PROFILES:
             forbidden.discard("CONFIG_NET_SCH_CAKE")
-        if profile == TTL_HL:
+        if profile in (TTL_HL, R3):
             forbidden.difference_update(TTL_HL_KEYS)
-        if profile == IPSET:
+        if profile in (IPSET, R3):
             forbidden.difference_update(line.partition("=")[0] for line in ipset_options)
-        if profile == NAT6:
+        if profile in (NAT6, R3):
             forbidden.difference_update(NAT6_KEYS)
         if active.intersection(forbidden):
             raise ValueError("feature options enabled in stock-like profile")

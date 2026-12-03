@@ -8,22 +8,26 @@ the broad `features` profile. The published r1 remains the device-tested
 rollback. No r1 hardware result is attributed to r2-rc1. The remaining
 queue is not a promise to ship every patch.
 
-**r3 handoff status (2026-12-03): no flashable candidate.** The r3
-build log ends during BTF generation. Its RAM-backed build directory
-did not survive the host reboot; there is no final r3 Image, AK3,
-standalone boot image or same-Image test result to identify this build.
-Items 5-7 were first demonstrated on three distinct sibling kernels, not
-on the phone or the interrupted r3. Their saved effective configs
-have disjoint deltas from r2: 3 keys for TTL/HL, 20 for IP sets and 3
-for IPv6 NAT. The union is **26 expected differences** (23 enabled,
-one integer, two newly visible disabled options), not a measurement of
-an r3 Image. Both r2 package checksums and its embedded-config artifact
-manifest were rechecked after reboot. Keep r2 on the phone.
+**Latest device-test build: `r3-rc1` (phone test pending).** The cumulative
+Image `c83b9873323561bbd8d0c528b12d91be647df2ff621abdcc9f0d5cb1c8a8cad4`
+combines the r2 root/qdisc/tmpfs feature set with items 5-7 on the same
+kernel. Its embedded config SHA-256 is
+`53bfdffe9827b2c1a9bc91b2a3c0d0ff34ddcb5864fa821f9ec01a830a1244c6`; vs r2
+only the expected 26 keys changed (23 enabled, `IP_SET_MAX=256`, two newly
+visible disabled options). All 9,450 exports are byte-identical to r2.
+On this exact Image, all probes passed in QEMU: kernel release correct,
+four stock modules loaded unforced, SUSFS v2.4.0/GKI with SUS_PATH and
+PRIORITY_UID_FILTER, the three qdisc counters, tmpfs two-UID ACL semantics,
+TTL/HL receiver values, IP sets `hash:ip` rule hits and IPv6 masquerade
+translation. AK3 and standalone boot image contain this same Image; the
+arm64 `magiskboot` repack reproduced it exactly. **Not yet booted on the
+phone** — r2-rc1 remains the device-tested rollback. See the
+[r3 flash and rollback guide](docs/OOS17-R3-RC1-FLASH.md).
 
 **Common test of items 1-7 (QEMU only, no KernelSU/SUSFS):** A separate
 pristine r37 reference Image, SHA-256
 `c5d8ae63178e3e1264aac34f733e8f09691e3c64a2a1da8765e67addafe785c0`,
-passed all seven behavioral probes. This is **not** the r3 phone build.
+passed all seven behavioral probes. This rootless reference is superseded by the r3-rc1 cumulative build above, which passed the same probes plus the KSUN/SUSFS probe.
 
 | Items | Behavior on that exact reference Image |
 | --- | --- |
@@ -39,7 +43,7 @@ image was made from this reference. The local evidence directory under
 `BUILD-SHA256SUMS`, the per-probe serial logs and `actual-vs-stock.json`
 (the comparison to the .202 stock boot's embedded config).
 
-**Latest local device-test build: `r2-rc1`.** The exact Image in the AK3
+**Previous device-tested build: `r2-rc1`.** The exact Image in the AK3
 and standalone boot image has SHA-256
 `c00a37288192f1f802a8863fa8c691e2b6e1c5326bb9602fadf223276a501933`.
 Only the five config switches for items 1-4 changed from r1. On this Image:

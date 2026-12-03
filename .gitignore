@@ -10,3 +10,4 @@
 /*.img
 /firmware/
 /artifacts/
+__pycache__/

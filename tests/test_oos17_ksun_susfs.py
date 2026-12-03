@@ -2,6 +2,7 @@ import gzip
 import hashlib
 import importlib.util
 import os
+import re
 import ssl
 import struct
 import subprocess
@@ -395,6 +396,47 @@ class VerifyKsunSusfsTest(unittest.TestCase):
                     self.run_verify(config, profile=profile)
 
 
+    def r3_config(self, extra=(), omit=()):
+        ttl = ('CONFIG_IP_NF_TARGET_TTL=y','CONFIG_IP6_NF_TARGET_HL=y','CONFIG_NETFILTER_XT_TARGET_HL=y')
+        nat = ('CONFIG_NF_NAT=y','CONFIG_NETFILTER_XT_NAT=y','CONFIG_NETFILTER_XT_TARGET_MASQUERADE=y','CONFIG_IP6_NF_NAT=y','CONFIG_IP6_NF_TARGET_MASQUERADE=y')
+        base=self.ipset_lines()+ttl+nat+('# CONFIG_NET_EMATCH_IPSET is not set',)
+        return self.r2_config(extra=base+tuple(extra), omit=omit)
+
+    def test_valid_r3_combination_passes(self):
+        self.run_verify(self.r3_config(), profile='ksun-susfs-r3-rc1')
+
+    def test_r3_rejects_missing_required_flags(self):
+        flags=tuple(x for x in self.r3_config().splitlines() if x.startswith(('CONFIG_IP_SET','CONFIG_NETFILTER_XT_SET','CONFIG_IP_NF_TARGET_TTL','CONFIG_IP6_NF_TARGET_HL','CONFIG_NETFILTER_XT_TARGET_HL','CONFIG_NF_NAT','CONFIG_NETFILTER_XT_NAT','CONFIG_NETFILTER_XT_TARGET_MASQUERADE','CONFIG_IP6_NF_','CONFIG_NET_SCH_','CONFIG_TMPFS_','CONFIG_KSU=')))
+        for missing in flags:
+            with self.subTest(missing=missing):
+                with self.assertRaises(ValueError):
+                    self.run_verify(self.r3_config(omit=(missing,)),profile='ksun-susfs-r3-rc1')
+
+    def test_r3_rejects_later_or_unrelated_features(self):
+        for option in ('CONFIG_IP6_NF_TARGET_NPT=y','CONFIG_NTSYNC=y','CONFIG_NETFILTER_XT_MATCH_ADDRTYPE=y','CONFIG_NET_EMATCH_IPSET=y'):
+            with self.subTest(option=option):
+                with self.assertRaises(ValueError):
+                    self.run_verify(self.r3_config(extra=(option,)),profile='ksun-susfs-r3-rc1')
+
+    def test_prior_profiles_reject_r3_combination(self):
+        for profile in ('ksun-susfs-r2-rc1','ksun-susfs-r2-ttl-hl','ksun-susfs-r2-ipset','ksun-susfs-r2-nat6'):
+            with self.subTest(profile=profile):
+                with self.assertRaises(ValueError):
+                    self.run_verify(self.r3_config(),profile=profile)
+
+    def test_workflow_fragment_composition(self):
+        text=(REPO/'.github/workflows/oos17-baseline.yml').read_text()
+        for needle in ('"$PROFILE" == ksun-susfs-r3-rc1','cat "$target/ttl-hl.fragment"','cat "$target/ipset.fragment"','cat "$target/nat6.fragment"','_r3-rc1.zip'):
+            self.assertIn(needle,text)
+        with tempfile.TemporaryDirectory() as td:
+            lines=[]
+            for name in ('ksun-susfs','pie','fq-pie','tmpfs','cake','ttl-hl','ipset','nat6'):
+                lines += (TARGET/(name+'.fragment')).read_text().splitlines()
+            lines=['CONFIG_SYSTEM_TRUSTED_KEYS="certs/op13-r37.pem"']+lines+['CONFIG_LOCALVERSION="-Liki4Kernel-4k"']
+            self.assertEqual(len(lines),len(set(lines)))
+            for needle in ('CONFIG_NET_SCH_CAKE=y','CONFIG_IP_NF_TARGET_TTL=y','CONFIG_IP_SET_MAX=256','CONFIG_IP6_NF_TARGET_MASQUERADE=y'):
+                self.assertIn(needle,lines)
+
 BOOT_HDR = struct.Struct('<8s9I1536sI')
 
 
@@ -530,3 +572,34 @@ class PipelineStaticTest(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class WorkflowZipNamingTest(unittest.TestCase):
+    """Evaluate the workflow's zip naming elif chain in order, like bash does."""
+
+    def zip_suffix(self, profile):
+        text = (REPO / '.github/workflows/oos17-baseline.yml').read_text()
+        chain = re.findall(
+            r'(?:if|elif) \[\[ ([^\]]*?) \]\]; then\n\s+zip_name=\$\{zip_name%\.zip\}(_[^\s]+\.zip)',
+            text)
+        self.assertTrue(chain, 'naming chain not found')
+        for condition, suffix in chain:
+            names = re.findall(r'\$PROFILE" == ([\w.-]+)', condition)
+            if profile in names or (profile.startswith('ksun-susfs') and 'ksun-susfs*' in condition):
+                return suffix
+        return None
+
+    def test_each_profile_gets_its_own_zip_name(self):
+        expected = {
+            'ksun-susfs-pie': '_PIE_rc1.zip',
+            'ksun-susfs-fq-pie': '_FQ-PIE_rc1.zip',
+            'ksun-susfs-tmpfs': '_TMPFS_rc1.zip',
+            'ksun-susfs-r2-rc1': '_r2-rc1.zip',
+            'ksun-susfs-r2-ttl-hl': '_r2-TTL-HL_rc1.zip',
+            'ksun-susfs-r2-ipset': '_r2-IPSET_rc1.zip',
+            'ksun-susfs-r2-nat6': '_r2-NAT6_rc1.zip',
+            'ksun-susfs-r3-rc1': '_r3-rc1.zip',
+        }
+        for profile, suffix in expected.items():
+            with self.subTest(profile=profile):
+                self.assertEqual(self.zip_suffix(profile), suffix)

@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-if [[ $# != 4 || ( $1 != smoke && $1 != btf && $1 != ksun ) ]]; then
-  echo "Usage: $0 {smoke|btf|ksun} Image extracted-system-module-directory new-serial-log" >&2
+if [[ $# != 4 || ( $1 != smoke && $1 != btf && $1 != ksun && $1 != cake ) ]]; then
+  echo "Usage: $0 {smoke|btf|ksun|cake} Image extracted-system-module-directory new-serial-log" >&2
   exit 2
 fi
 mode=$1
@@ -46,6 +46,9 @@ if [[ $mode == smoke ]]; then
 elif [[ $mode == ksun ]]; then
   grep '^OP13-' serial.txt
   grep -qx OP13-KSUN-SUSFS-PASSED serial.txt
+elif [[ $mode == cake ]]; then
+  grep -E '^(CAKE-|OP13-CAKE-)' serial.txt
+  grep -qx OP13-CAKE-PASSED serial.txt
 else
   grep '^BTF-' serial.txt
   grep -qx BTF-PROBE-DONE serial.txt
@@ -55,4 +58,5 @@ else
       exit 1
     }
   done
+  python3 "$src/check-arc4-btf.py" "$image" "$modules/libarc4.ko"
 fi

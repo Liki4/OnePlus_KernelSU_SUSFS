@@ -31,6 +31,17 @@ KSUN_CONFIG = (
     'CONFIG_KSU_SUSFS_SUS_PATH=y',
 )
 
+CAKE_CONFIG = (
+    'CONFIG_NET_SCH_CAKE=y',
+    'CONFIG_DEFAULT_CUBIC=y',
+    'CONFIG_DEFAULT_TCP_CONG="cubic"',
+    '# CONFIG_NET_SCH_DEFAULT is not set',
+    'CONFIG_TCP_CONG_BBR=y',
+    'CONFIG_UNICODE=y',
+    'CONFIG_NET_SCH_FQ=y',
+    'CONFIG_NET_SCH_FQ_CODEL=y',
+)
+
 
 def load_verify():
     spec = importlib.util.spec_from_file_location('oos17_verify', VERIFY_PATH)
@@ -72,12 +83,12 @@ class VerifyKsunSusfsTest(unittest.TestCase):
     def setUp(self):
         self.verify_mod = load_verify()
 
-    def run_verify(self, config):
+    def run_verify(self, config, profile='ksun-susfs'):
         with tempfile.TemporaryDirectory() as td:
             image = Path(td) / 'Image'
             image.write_bytes(synthetic_image(config))
             symvers = symvers_file(td, self.verify_mod)
-            self.verify_mod.verify(image, symvers, 'ksun-susfs', Path(td) / 'kernel.config')
+            self.verify_mod.verify(image, symvers, profile, Path(td) / 'kernel.config')
 
     def test_valid_ksun_susfs_image_passes(self):
         self.run_verify(valid_config(self.verify_mod))
@@ -106,6 +117,52 @@ class VerifyKsunSusfsTest(unittest.TestCase):
             with self.subTest(option=option):
                 with self.assertRaises(ValueError):
                     self.run_verify(valid_config(self.verify_mod, extra=(option,)))
+
+    def cake_config(self, extra=(), omit=()):
+        return valid_config(self.verify_mod, extra=list(CAKE_CONFIG) + list(extra), omit=omit)
+
+    def test_valid_ksun_susfs_cake_image_passes(self):
+        self.run_verify(self.cake_config(), profile='ksun-susfs-cake')
+
+    def test_cake_profile_rejects_missing_or_module_cake(self):
+        with self.assertRaisesRegex(ValueError, 'missing effective config'):
+            self.run_verify(self.cake_config(omit=('CONFIG_NET_SCH_CAKE=y',)), profile='ksun-susfs-cake')
+        module_config = self.cake_config(omit=('CONFIG_NET_SCH_CAKE=y',), extra=('CONFIG_NET_SCH_CAKE=m',))
+        with self.assertRaises(ValueError):
+            self.run_verify(module_config, profile='ksun-susfs-cake')
+
+    def test_cake_profile_rejects_missing_ksu(self):
+        with self.assertRaisesRegex(ValueError, 'missing effective config'):
+            self.run_verify(self.cake_config(omit=('CONFIG_KSU=y',)), profile='ksun-susfs-cake')
+
+    def test_cake_profile_rejects_changed_tcp_default(self):
+        config = self.cake_config(
+            omit=('CONFIG_DEFAULT_TCP_CONG="cubic"',),
+            extra=('CONFIG_DEFAULT_TCP_CONG="bbr"',),
+        )
+        with self.assertRaises(ValueError):
+            self.run_verify(config, profile='ksun-susfs-cake')
+
+    def test_cake_profile_rejects_net_sch_default(self):
+        config = self.cake_config(omit=('# CONFIG_NET_SCH_DEFAULT is not set',), extra=('CONFIG_NET_SCH_DEFAULT=y',))
+        with self.assertRaises(ValueError):
+            self.run_verify(config, profile='ksun-susfs-cake')
+
+    def test_cake_profile_rejects_unapproved_feature_options(self):
+        forbidden = (
+            'CONFIG_NET_SCH_PIE=y',
+            'CONFIG_IP_NF_TARGET_TTL=y',
+            'CONFIG_IP_SET=y',
+            'CONFIG_NTSYNC=y',
+        )
+        for option in forbidden:
+            with self.subTest(option=option):
+                with self.assertRaises(ValueError):
+                    self.run_verify(self.cake_config(extra=(option,)), profile='ksun-susfs-cake')
+
+    def test_plain_ksun_susfs_rejects_cake(self):
+        with self.assertRaises(ValueError):
+            self.run_verify(valid_config(self.verify_mod, extra=('CONFIG_NET_SCH_CAKE=y',)))
 
 
 BOOT_HDR = struct.Struct('<8s9I1536sI')
@@ -193,6 +250,15 @@ class PipelineStaticTest(unittest.TestCase):
         self.assertIn('pack-ak3.sh', text)
         self.assertIn('Liki4Kernel_OP13_A17_202_android15-6.6.118_KSUN_33355_SuSFS_v2.4.0.zip', text)
 
+    def test_cake_is_diagnostic_and_not_routed_to_zip_or_feature_patches(self):
+        text = (REPO / '.github/workflows/oos17-baseline.yml').read_text()
+        self.assertIn("if: inputs.profile != 'baseline' && inputs.profile != 'ksun-susfs' && inputs.profile != 'ksun-susfs-cake'", text)
+        self.assertIn('if [[ "$PROFILE" == ksun-susfs ]]; then\n            zip_name=', text)
+        self.assertNotIn('zip_name=${zip_name%.zip}_CAKE_rc1.zip', text)
+        self.assertIn("if: inputs.profile != 'ksun-susfs'\n        with:", text)
+        self.assertIn("if: inputs.profile == 'ksun-susfs'\n        with:", text)
+        self.assertNotIn('SuSFS_v2.4.0*.zip', text)
+
     def test_apply_script_pins_and_zero_reject_integration(self):
         text = (TARGET / 'apply-ksun-susfs.sh').read_text()
         for needle in (PIN_KSUN, PIN_SUSFS, 'f693c13d195ca1cd99865a3990393aae76ea4e577d17ca4bb8c81b14c5b10784',
@@ -214,7 +280,7 @@ class PipelineStaticTest(unittest.TestCase):
         self.assertIn('0xDEADBEEF', qemu)
         self.assertIn('0xFAFAFAFA', qemu)
         self.assertIn('OP13-KSUN-SUSFS-PASSED', qemu)
-        self.assertIn('{smoke|btf|ksun}', run)
+        self.assertIn('{smoke|btf|ksun|cake}', run)
         self.assertIn('OP13-KSUN-SUSFS-PASSED', run)
         self.assertIn('e1e9dce98430c5c6f231f7094a8c7f4ecaf50948', ak3)
         self.assertIn('OP13-6.6.118_A17_202.txt', ak3)

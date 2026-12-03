@@ -17,8 +17,9 @@ Every target is pinned to an exact kernel version and exact OnePlusOSS commit SH
 Only the five pinned configurations above are published as stable releases. The OP13 GLO
 17.0.0.102 and 17.0.1.202 stock kernels share the same GKI pin.
 The separate OOS 17 workflow offers experimental `baseline`, `features`,
-`features-guard`, `ksun-susfs`, and an isolated `features-bbr3` diagnostic
-profile. Only `ksun-susfs` has a separate [experimental `.202` prerelease](https://github.com/Liki4/OnePlus_KernelSU_SUSFS/releases/tag/oos17-17.0.1.202-r1);
+`features-guard`, `ksun-susfs`, and the diagnostic `ksun-susfs-cake` and
+`features-bbr3` profiles. The CAKE candidate is withheld because it exposes
+incorrect module BTF. Only `ksun-susfs` has a separate [experimental `.202` prerelease](https://github.com/Liki4/OnePlus_KernelSU_SUSFS/releases/tag/oos17-17.0.1.202-r1);
 it is not part of the A15/A16 release matrix. See [OOS 17 compatibility](OOS17-COMPATIBILITY.md)
 for the patch list, verified module interfaces and outstanding checks.
 

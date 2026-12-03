@@ -398,9 +398,10 @@ and `tls`) through `finit_module` with `flags=0`, and passed live
 **Device report.** The tester reports that KernelSU-Next and SUSFS v2.4.0
 work on both OOS 16 `.600` and OOS 17 `.202` with their respective kernels.
 This confirms a boot and the root stack on `.202`; it is not a test of a
-subsequent CI rebuild. The installed image digest, installer used, and
-results for module BTF, Wi-Fi, cellular, storage and Bluetooth were not
-reported. Do not infer those results from the successful boot.
+subsequent CI rebuild. On `.202` r1 the tester also confirmed Wi-Fi,
+mobile data, Bluetooth, storage, SELinux enforcing and root isolation.
+The installed image digest, installer used and on-device module BTF
+were not reported. These results do not transfer to a new candidate.
 
 The [`.202` r1 prerelease](https://github.com/Liki4/OnePlus_KernelSU_SUSFS/releases/tag/oos17-17.0.1.202-r1)
 publishes the local ZIP and boot image listed above, not the binaries from
@@ -417,7 +418,7 @@ the `.202` stock kernel (`3ccbdb1b`) and the local `ksun-susfs` Image
 | --- | --- | --- |
 | Keep stock BBR, Unicode, FQ and FQ-CoDel. | All four are built into both kernels. Both configs default to CUBIC; stock QEMU can select BBR on a socket. | Read Android's available and selected TCP algorithms before proposing any change to defaults. |
 | Evaluate one missing option in isolation. | Neither kernel enables CAKE, PIE, FQ-PIE or NTSync. There is also no `sch_cake.ko`, `sch_pie.ko`, `sch_fq_pie.ko` or `ntsync.ko` among the extracted `.202` system DLKM (96), vendor boot (519) or vendor DLKM (467) module paths. | Start with CAKE alone: attach it to a disposable QEMU interface and verify packet counters advance, without changing Android's default qdisc. |
-| Keep scheduler and root-policy checks separate. | The offline DT overlay and the device report do not identify the live scheduler or test the permissions of an unapproved app. | Read the live scheduler state; verify SELinux enforcing and separate grant/deny behavior on the existing build before changing policy. |
+| Keep scheduler and root-policy checks separate. | The tester confirms enforcing SELinux and root isolation on r1. The offline DT overlay does not identify the live scheduler. | Read the live scheduler state before proposing scheduler changes; preserve r1's permissions. |
 
 The packaging check ran the actual static arm64 `tools/magiskboot`
 (SHA-256 `4c480c9ffc51b4b9d8c3760bb188fd1eb73972a90983963ef791bca6faa65d6c`)
@@ -472,6 +473,48 @@ profile has booted on hardware.
    `fastboot flash boot_<current_slot> firmware/CPH2653_17.0.1.202_GLO/boot.img`,
    or use `fastboot set_active <old_slot>` if the prior `.600` slot is
    intact and still bootable.
+
+### CAKE-only rc1: diagnostic, withheld from flashing
+
+`ksun-susfs-cake` reuses the r1 kernel sources. Its only effective local
+config change is `CONFIG_NET_SCH_CAKE=y`. Its Image SHA-256 is
+`08855564987f26ee1e60d0073627a83547ad737356f6a3f497926831cc761688`.
+The signer, all 9,450 exports, four-module load and SUSFS `v2.4.0` QEMU
+checks passed. Local ZIP, raw boot and actual AK3 magiskboot repack all
+embed that Image. This establishes packaging, not permission to flash.
+
+`qemu/run.sh cake` uses the VM's loopback with no external NIC. On r1
+the CAKE attach failed with `ENOENT`; on rc1 eight UDP datagrams were
+delivered and the attached CAKE instance counted 8 packets / 368 bytes.
+Both guests initially reported `pfifo_fast`. This is not a throughput
+benchmark or a measurement of Android's active interface queues.
+
+| QEMU Image | Base BTF type records | Stock modules loaded | Modules exposing BTF v1 | Stock `libarc4` pointer target ID 141470 |
+| --- | ---: | ---: | --- | --- |
+| `.202` stock | 141,468 | 4/4 | 4/4 | `struct arc4_ctx` |
+| Published local r1 | 142,154 | 4/4 | 0/4 | Function `xhci_queue_address_device` (BTF unavailable at runtime) |
+| CAKE rc1 | 142,222 | 4/4 | 1/4: `libarc4` only | Function `xhci_hc_died` (incorrect BTF exposed) |
+
+The same split struct's name offset resolves to `xfrm_policy_destroy_rcu`
+on rc1 rather than `arc4_ctx`. The other three modules expose no BTF.
+The r1 Kleaf CI Image also exposed 0/4 in the same QEMU probe. The
+`libarc4` result on rc1 is **not** an improvement over r1: a BPF/tracing
+consumer can read incorrect type information. This is a metadata
+regression, not an observed radio, Bluetooth or Wi-Fi failure.
+
+To reproduce, run the `cake`, `ksun` and `btf` modes with the same
+`.202` modules and distinct serial logs. The targeted offline semantic
+check `python3 experimental/oos17-6.6.118/qemu/check-arc4-btf.py Image
+libarc4.ko` should pass on stock and fail on these two custom Images.
+Even passing this one reference does not certify the full module BTF.
+
+Keep r1 as the device baseline. CI for rc1 is diagnostics-only; do not
+upload a flashable rc1 ZIP, publish r2, or stack another feature here.
+Moving CAKE to a `.ko` is not a demonstrated workaround: the built-in
+`sch_cake.o` references `flow_hash_from_keys` and `nf_ct_get_tuple_skb`,
+neither of which is in r1's export table. Do not widen the KMI as a
+shortcut. Next investigate stock base type-ID/string compatibility for
+signed split modules; retain their bytes and the signature and ABI checks.
 
 ## Admission criteria
 

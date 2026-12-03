@@ -8,6 +8,37 @@ the broad `features` profile. The published r1 remains the device-tested
 rollback. No r1 hardware result is attributed to r2-rc1. The remaining
 queue is not a promise to ship every patch.
 
+**r3 handoff status (2026-12-03): no flashable candidate.** The r3
+build log ends during BTF generation. Its RAM-backed build directory
+did not survive the host reboot; there is no final r3 Image, AK3,
+standalone boot image or same-Image test result to identify this build.
+Items 5-7 were first demonstrated on three distinct sibling kernels, not
+on the phone or the interrupted r3. Their saved effective configs
+have disjoint deltas from r2: 3 keys for TTL/HL, 20 for IP sets and 3
+for IPv6 NAT. The union is **26 expected differences** (23 enabled,
+one integer, two newly visible disabled options), not a measurement of
+an r3 Image. Both r2 package checksums and its embedded-config artifact
+manifest were rechecked after reboot. Keep r2 on the phone.
+
+**Common test of items 1-7 (QEMU only, no KernelSU/SUSFS):** A separate
+pristine r37 reference Image, SHA-256
+`c5d8ae63178e3e1264aac34f733e8f09691e3c64a2a1da8765e67addafe785c0`,
+passed all seven behavioral probes. This is **not** the r3 phone build.
+
+| Items | Behavior on that exact reference Image |
+| --- | --- |
+| 1-3: CAKE, PIE, FQ-PIE | Default `pfifo_fast` before attach; each explicitly selected queue counted eight packets. No phone interface or performance claim. |
+| 4: tmpfs xattrs / ACLs | User attribute round trip and inherited ACL matched; UID 21001 could read but not write, UID 21002 could do neither. Not Android app/SELinux access. |
+| 5: TTL / Hop Limit | Receiver: IPv4 `61 -> 37 -> 61`, IPv6 `59 -> 29 -> 59` before, during and after a loopback output rule. |
+| 6: IP sets / xt_set | Protocol 7; 16 types created/destroyed. Only `hash:ip` was packet-tested: IPv4 and IPv6 counters each went `0 -> 1 -> 1` across add/remove. |
+| 7: IPv6 NAT | Server saw the client, then the router's egress address, then the client again on a fresh flow. All replies reached the client. No Android tethering or carrier test. |
+
+The 9,450 `Module.symvers` rows match r2 byte for byte. No AK3 or boot
+image was made from this reference. The local evidence directory under
+`artifacts/build-scratch/` is `qemu-netfs-post-reboot.Ivryk8`; it holds
+`BUILD-SHA256SUMS`, the per-probe serial logs and `actual-vs-stock.json`
+(the comparison to the .202 stock boot's embedded config).
+
 **Latest local device-test build: `r2-rc1`.** The exact Image in the AK3
 and standalone boot image has SHA-256
 `c00a37288192f1f802a8863fa8c691e2b6e1c5326bb9602fadf223276a501933`.
@@ -53,7 +84,7 @@ NTSync, unlike those features, uses an upstream backport. The `.202`
 experiment already pins WildKernels/kernel_patches at `70c394f1` and
 [checks the input hashes](experimental/oos17-6.6.118/patches.sha256).
 
-| Order | Capability | In published r1 | Best evidence / next action |
+| Order | Capability | In published r1 | Phone or single-feature evidence / next action (see shared QEMU run above for items 1-7) |
 | --- | --- | --- | --- |
 | 0a | KernelSU-Next 3.4.2 (33355), SUSFS 2.4.0, root isolation | Yes, device-tested | Tester also reports enforcing SELinux, working Wi-Fi, mobile data, Bluetooth and storage. Not a guarantee about every app's root detection. |
 | 0b | Stock BBR, FQ and FQ-CoDel | Built in; BBR available, live default CUBIC | On the r1 phone, available TCP algorithms were `reno bbr cubic`; FQ and FQ-CoDel were not attached in this snapshot. Preserve vendor queue choices. |

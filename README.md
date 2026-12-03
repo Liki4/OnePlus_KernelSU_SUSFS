@@ -14,12 +14,12 @@ Every target is pinned to an exact kernel version and exact OnePlusOSS commit SH
 | `OP13-CPH-6.6.56` | OOS 15 global | 6.6.56 | `cec4a1056a32` | `de0016ff6d2b` | `oneplus_13_global_6.6.56_v.xml` |
 | `OP13-6.6.30` | OOS 15 | 6.6.30 | `f9c1a38fe1bf` | `1fdb1a2da147` | `oneplus_13_6.6.30_v.xml` |
 
-Only the five pinned configurations above are published. The OP13 GLO
+Only the five pinned configurations above are published as stable releases. The OP13 GLO
 17.0.0.102 and 17.0.1.202 stock kernels share the same GKI pin.
 The separate OOS 17 workflow offers experimental `baseline`, `features`,
 `features-guard`, `ksun-susfs`, and an isolated `features-bbr3` diagnostic
-profile. These are not part of the published A15/A16 release matrix or
-flashable release targets. See [OOS 17 compatibility](OOS17-COMPATIBILITY.md)
+profile. Only `ksun-susfs` has a separate [experimental `.202` prerelease](https://github.com/Liki4/OnePlus_KernelSU_SUSFS/releases/tag/oos17-17.0.1.202-r1);
+it is not part of the A15/A16 release matrix. See [OOS 17 compatibility](OOS17-COMPATIBILITY.md)
 for the patch list, verified module interfaces and outstanding checks.
 
 ## Pinning policy

@@ -9,7 +9,7 @@ CPH2653_17.0.0.102; the `.202` findings below use a separate verified OTA.
 | Global OTA (CPH2653) | Evidence | Support |
 | --- | --- | --- |
 | `17.0.0.102(EX01)` | Stock boot, vendor boot and vendor DLKM inspected; Google build 15863337 matches the boot kernel byte for byte. | Experimental reference; no device boot test. |
-| `17.0.1.202(EX01)` | Verified all four images against the OTA manifest; the kernel matches `.102`. All 96 system modules match Google build 15863337 by name and SHA-256. | `features-guard` booted a QEMU initramfs and loaded four original modules. No Android or physical device test. |
+| `17.0.1.202(EX01)` | Verified all four images against the OTA manifest; the kernel matches `.102`. All 96 system modules match Google build 15863337 by name and SHA-256. | The tester reports KernelSU-Next and SUSFS v2.4.0 working on a physical phone with `ksun-susfs`. The separate `features-guard` profile is QEMU-tested only. |
 
 For [`.202` GLO](https://community.oneplus.com/thread/2261370158842904579),
 the vendor update service identifies the target as `CPH2653_11.H.08_3080_202611130254`.
@@ -199,8 +199,9 @@ The [verifier](experimental/oos17-6.6.118/verify.py) checks selected effective
 config settings, the embedded public certificate and all 9,450 official
 `Module.symvers` rows, including provider, export class and namespace.
 `Image`, `kernel_aarch64_Module.symvers`, the effective `kernel.config`
-and checksums are uploaded only after those checks pass. There is no
-installer or Release.
+and checksums are uploaded only after those checks pass. Only `ksun-susfs`
+also uploads an AnyKernel3 ZIP. The workflow does not upload a repacked
+`boot.img` or publish a GitHub Release.
 Passing this gate is a prerequisite for adapting patches, not proof of boot.
 
 Choose `baseline` to retain stock functionality, or `features` for the
@@ -393,7 +394,30 @@ and `tls`) through `finit_module` with `flags=0`, and passed live
 `CONFIG_MODULE_ALLOW_BTF_MISMATCH=y` module-BTF message, SUSFS version
 `v2.4.0`, variant `GKI`, `CONFIG_KSU_SUSFS_SUS_PATH=1`,
 `CONFIG_KSU_SUSFS_PRIORITY_UID_FILTER=1`, and `OP13-KSUN-SUSFS-PASSED`.
-No physical `.202` hardware boot has been performed yet.
+
+**Device report.** The tester reports that KernelSU-Next and SUSFS v2.4.0
+work on both OOS 16 `.600` and OOS 17 `.202` with their respective kernels.
+This confirms a boot and the root stack on `.202`; it is not a test of a
+subsequent CI rebuild. The installed image digest, installer used, and
+results for module BTF, Wi-Fi, cellular, storage and Bluetooth were not
+reported. Do not infer those results from the successful boot.
+
+The [`.202` r1 prerelease](https://github.com/Liki4/OnePlus_KernelSU_SUSFS/releases/tag/oos17-17.0.1.202-r1)
+publishes the local ZIP and boot image listed above, not the binaries from
+[Kleaf run 46926465142](https://github.com/Liki4/OnePlus_KernelSU_SUSFS/actions/runs/46926465142).
+The CI Image SHA-256 is `f002df3310414979ae17f54b10b932e5045094213f94ed9835a18e304dfcbd0b`;
+it passed the same 9,450-row export check but is not byte-identical to the
+local Image.
+
+**Feature parity after the device test.** Comparing embedded configs from
+the `.202` stock kernel (`3ccbdb1b`) and the local `ksun-susfs` Image
+(`bec85596`) gives the following starting point:
+
+| Decision | Evidence | Next check |
+| --- | --- | --- |
+| Keep stock BBR, Unicode, FQ and FQ-CoDel. | All four are built into both kernels. Both configs default to CUBIC; stock QEMU can select BBR on a socket. | Read Android's available and selected TCP algorithms before proposing any change to defaults. |
+| Evaluate one missing option in isolation. | Neither kernel enables CAKE, PIE, FQ-PIE or NTSync. There is also no `sch_cake.ko`, `sch_pie.ko`, `sch_fq_pie.ko` or `ntsync.ko` among the extracted `.202` system DLKM (96), vendor boot (519) or vendor DLKM (467) module paths. | Start with CAKE alone: attach it to a disposable QEMU interface and verify packet counters advance, without changing Android's default qdisc. |
+| Keep scheduler and root-policy checks separate. | The offline DT overlay and the device report do not identify the live scheduler or test the permissions of an unapproved app. | Read the live scheduler state; verify SELinux enforcing and separate grant/deny behavior on the existing build before changing policy. |
 
 The packaging check ran the actual static arm64 `tools/magiskboot`
 (SHA-256 `4c480c9ffc51b4b9d8c3760bb188fd1eb73972a90983963ef791bca6faa65d6c`)

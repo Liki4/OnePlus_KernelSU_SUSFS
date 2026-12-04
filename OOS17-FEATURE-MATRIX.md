@@ -12,6 +12,17 @@ Android client access, charging current or phone validation.
 Package checksums: [r4-rc1 (USER_NS off)](docs/OOS17-R4-RC1.SHA256SUMS) and
 [r4-rc1-userns (USER_NS on)](docs/OOS17-R4-USERNS.SHA256SUMS).
 
+**Local device-test candidate: `r5-rc1`**, cumulative on **r4 USER_NS on**.
+The combined Image (`3dc3a9181c23aa6c1d93f72da69c46fe19079c175e145ab52f75b0d4c6252cbe`)
+passed the r4 guest suite, the HMBIRD dispatch/disable and wrong-DT controls,
+and a 16 MiB loss-injected loopback transfer switching from CUBIC to BBRv3.
+It retains all 9,456 r4-on export rows; 16 sampled stock modules loaded, not a
+test of every vendor module or of split-BTF parity. Both install formats were
+repacked byte-identically from that Image, not from a second kernel build.
+See the [checksums](docs/OOS17-R5-RC1.SHA256SUMS) and the
+[temporary-boot and rollback guide](docs/OOS17-R5-RC1-TEST.md).
+Physical validation and any claim of compiler benefit are pending.
+
 ## r4 USER_NS on: phone boot and runtime interfaces confirmed
 
 `ksun-susfs-r4-rc1-userns` uses the final r4 sources; its only effective
@@ -101,9 +112,10 @@ The `.202` roadmap aims for A16 user-visible capabilities, not identical patches
 | Items | Version and acceptance |
 | --- | --- |
 | 8 NTSync, 9 Baseband Guard, 10 USB SDP 900 mA, 12 Droidspaces | **r4**, cumulative on tagfix1. Check Wine/client access under enforcing SELinux, guard protection on disposable devices, boot-time opt-in SDP (off by default; no automatic activation), and a running container. |
-| 11 HMBIRD / Fengchi SCX | **r5**. Identify the active vendor scheduling path before making a change. Mere module presence is not acceptance. |
-| 13 BBRv3 | **r5**. Preserve stock module compatibility and verify actual TCP traffic. Changes to TCP structure layout are not just debug metadata. |
-| 14 Compiler/CPU tuning, 15 general optimization patches | **Evaluate for r5**. Include individual changes only for a reproducible gain without unacceptable compatibility, power or thermal regressions. |
+| 11 HMBIRD / Fengchi SCX | **r5: built-in, opt-in OGKI HMBIRD provider.** Exact `HMBIRD_OGKI` DT match, initially off; no DTBO or vendor module replacement. In isolated NIC-less QEMU an unprivileged workload ran in the HMBIRD class and returned to normal after disable. The wrong-prefix DT exposed no control node or policy. Both cases passed again on the combined Image. Physical selection remains pending: `r5_hmbird_proc_enable=1` samples the enable control, not a task's class; `r5_self_hmbird_enabled` samples only the collector's own reader. |
+| 13 BBRv3 | **r5: separate opt-in `bbr3`**, not stock `bbr` renamed. Keep `cubic` the default and stock `bbr` available. Require the exact r4-on exports (all stock rows plus six) and unchanged module-visible layouts; exercise `bbr3` on a socket carrying traffic. Availability alone does not test that behavior. |
+| 14 Compiler tuning | **r5: single-variable MLGO trial** (`-mllvm -regalloc-enable-advisor=release`) on pinned clang r510928 at `-O2`, `CONFIG_LTO_NONE=y`. This compiler does not accept `oryon-1`. No CPU-target change or ThinLTO; compare matched workloads and thermals before attributing a benefit. |
+| 15 General optimization patches | **Excluded from r5 by user decision.** No blanket general optimization patch or A16 bundle. |
 
 **Why the original `r4-rc1` profile leaves `USER_NS` off.** The diagnostic Image
 `28844d613ba85c57c572685ba5e74fb3a57b450de98659afd6f883d2cdd005ae` booted

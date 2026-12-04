@@ -51,7 +51,7 @@ def load_verify():
     return module
 
 
-def synthetic_image(config_text, release=b'6.6.118-android15-8-Liki4Kernel-4k'):
+def synthetic_image(config_text, release=b'6.6.118-android15-8-Liki4Kernel-4k', tag=b'v3.4.2\0'):
     pem = (TARGET / 'gki-module-signer.pem').read_text()
     der = ssl.PEM_cert_to_DER_cert(pem)
     body = bytearray(b'\0' * 4096)
@@ -61,7 +61,7 @@ def synthetic_image(config_text, release=b'6.6.118-android15-8-Liki4Kernel-4k'):
     blob = b'IKCFG_ST' + gzip.compress(config_text.encode()) + b'IKCFG_ED'
     body[1024:1024 + len(blob)] = blob
     body[3072:3072 + len(der)] = der
-    return bytes(body) + b'v3.4.2\0'
+    return bytes(body) + tag
 
 
 def valid_config(verify_mod, extra=(), omit=()):
@@ -84,10 +84,10 @@ class VerifyKsunSusfsTest(unittest.TestCase):
     def setUp(self):
         self.verify_mod = load_verify()
 
-    def run_verify(self, config, profile='ksun-susfs', rows=None, append_rows=None):
+    def run_verify(self, config, profile='ksun-susfs', rows=None, append_rows=None, tag=b'v3.4.2\0'):
         with tempfile.TemporaryDirectory() as td:
             image = Path(td) / 'Image'
-            image.write_bytes(synthetic_image(config))
+            image.write_bytes(synthetic_image(config, tag=tag))
             if rows is None:
                 symvers = symvers_file(td, self.verify_mod)
             else:
@@ -575,6 +575,61 @@ class VerifyKsunSusfsTest(unittest.TestCase):
     def test_r4_rejects_userns_config(self):
         with self.assertRaises(ValueError):
             self.run_verify(self.userns_config(), profile='ksun-susfs-r4-rc1', append_rows=self.userns_rows())
+
+    R5 = 'ksun-susfs-r5-rc1'
+
+    def r5_config(self):
+        return self.userns_config(extra=('CONFIG_HMBIRD_SCHED=y', 'CONFIG_TCP_CONG_BBR3=y'))
+
+    def test_r5_only_accepts_integrated_candidate(self):
+        config = self.r5_config()
+        self.run_verify(config, profile=self.R5, append_rows=self.USERNS_ROWS)
+        with self.assertRaisesRegex(ValueError, 'CONFIG_HMBIRD_SCHED'):
+            self.run_verify(self.userns_config(), profile=self.R5, append_rows=self.USERNS_ROWS)
+        older = ('baseline', 'features', 'features-guard', 'features-bbr3',
+                 'ksun-susfs-r4-rc1-userns') + self.verify_mod.ROOT_PROFILES
+        for profile in older:
+            with self.subTest(profile=profile), self.assertRaises(ValueError):
+                self.run_verify(config, profile=profile, append_rows=self.USERNS_ROWS)
+
+    def test_r5_rejects_missing_or_changed_config(self):
+        config = self.r5_config()
+        for required, replacement in (
+            ('CONFIG_HMBIRD_SCHED=y', ''),
+            ('CONFIG_HMBIRD_SCHED=y', '# CONFIG_HMBIRD_SCHED is not set'),
+            ('CONFIG_HMBIRD_SCHED=y', 'CONFIG_HMBIRD_SCHED=m'),
+            ('CONFIG_TCP_CONG_BBR3=y', ''),
+            ('CONFIG_TCP_CONG_BBR3=y', 'CONFIG_TCP_CONG_BBR3=m'),
+            ('CONFIG_USER_NS=y', '# CONFIG_USER_NS is not set'),
+            ('CONFIG_DEFAULT_TCP_CONG="cubic"', 'CONFIG_DEFAULT_TCP_CONG="bbr3"'),
+            ('CONFIG_TCP_CONG_BBR=y', '# CONFIG_TCP_CONG_BBR is not set'),
+            ('CONFIG_LTO_NONE=y', 'CONFIG_LTO_CLANG_THIN=y'),
+        ):
+            with self.subTest(required=required, replacement=replacement):
+                with self.assertRaisesRegex(ValueError, required.partition('=')[0]):
+                    self.run_verify(config.replace(required, replacement), profile=self.R5,
+                                    append_rows=self.USERNS_ROWS)
+
+    def test_r5_preserves_export_table_and_tag_gates(self):
+        config = self.r5_config()
+        for rows, error in (
+            (self.USERNS_ROWS[1:], 'USER_NS export'),
+            (self.USERNS_ROWS + self.USERNS_ROWS[:1], 'USER_NS export'),
+            (self.USERNS_ROWS + ('0x00000001\textra\tvmlinux\tEXPORT_SYMBOL\t',), 'export table'),
+        ):
+            with self.subTest(rows=rows), self.assertRaisesRegex(ValueError, error):
+                self.run_verify(config, profile=self.R5, append_rows=rows)
+        with self.assertRaisesRegex(ValueError, 'missing KSUN v3.4.2 release tag'):
+            self.run_verify(config, profile=self.R5, append_rows=self.USERNS_ROWS, tag=b'v0.0.1\0')
+
+    def test_r5_cli_name_and_local_packager_allowlist(self):
+        help_text = subprocess.check_output(['python3', str(VERIFY_PATH), '--help'], text=True)
+        self.assertIn(self.R5, help_text)
+        # Missing input: reach the Image check but never fetch sources or package anything.
+        with tempfile.TemporaryDirectory() as td:
+            result = subprocess.run(['bash', str(TARGET / 'pack-ak3.sh'), td + '/Image',
+                                     td + '/out.zip', self.R5], text=True, capture_output=True)
+        self.assertIn('Image not found', result.stderr)
 
     def test_workflow_fragment_composition(self):
         text=(REPO/'.github/workflows/oos17-baseline.yml').read_text()

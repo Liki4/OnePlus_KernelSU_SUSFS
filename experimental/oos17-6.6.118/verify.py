@@ -18,6 +18,7 @@ NAT6 = "ksun-susfs-r2-nat6"
 R3 = "ksun-susfs-r3-rc1"
 R4 = "ksun-susfs-r4-rc1"
 R4_USERNS = R4 + "-userns"
+R5 = "ksun-susfs-r5-rc1"
 R2_PROFILES = (R2, TTL_HL, IPSET, NAT6, R3, R4)
 NAT6_KEYS = {"CONFIG_IP6_NF_NAT", "CONFIG_IP6_NF_TARGET_MASQUERADE"}
 TTL_HL_KEYS = {
@@ -84,7 +85,8 @@ BASELINE_DISABLED = (
 
 def verify(image, symvers, profile="baseline", config_out=None):
     display_profile = profile
-    userns = profile == R4_USERNS
+    # Both use the R4-on config, tag and exact 9,450 + 6 export gates.
+    userns = profile in (R4_USERNS, R5)
     if userns:
         profile = R4
     binary = image.read_bytes()
@@ -170,10 +172,12 @@ def verify(image, symvers, profile="baseline", config_out=None):
             forbidden.difference_update(line.partition("=")[0] for line in r4_lines)
         if active.intersection(forbidden):
             raise ValueError("feature options enabled in stock-like profile")
-    if profile == "features-bbr3":
+    if display_profile in ("features-bbr3", R5):
         required.update(FEATURES.with_name("bbr3.fragment").read_text().splitlines())
     elif re.search(r"^CONFIG_TCP_CONG_BBR3=[ym]$", config, re.M):
         raise ValueError("unexpected BBRv3 in the stock-networking profile")
+    if display_profile == R5:
+        required.add("CONFIG_HMBIRD_SCHED=y")
     if profile in ("features-guard", R4):
         required.update(FEATURES.with_name("guard.fragment").read_text().splitlines())
     elif "CONFIG_BBG=y" in config.splitlines():
@@ -205,6 +209,8 @@ def verify(image, symvers, profile="baseline", config_out=None):
     if fingerprint != SYMVERS:
         raise ValueError(f"export table differs from build 15863337 ({fingerprint})")
     if profile in (R3, R4) and b'v3.4.2\0' not in binary:
+        if display_profile == R5:
+            raise ValueError('missing KSUN v3.4.2 release tag in r5 Image')
         if profile == R4:
             raise ValueError('missing KSUN v3.4.2 release tag in r4 Image')
         raise ValueError('missing KSUN v3.4.2 release tag in r3 Image')
@@ -220,7 +226,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("image", type=Path)
     parser.add_argument("symvers", type=Path)
-    parser.add_argument("--profile", choices=("baseline", "features", "features-guard", "features-bbr3") + ROOT_PROFILES + (R4_USERNS,), default="baseline")
+    parser.add_argument("--profile", choices=("baseline", "features", "features-guard", "features-bbr3") + ROOT_PROFILES + (R4_USERNS, R5), default="baseline")
     parser.add_argument("--config-out", type=Path)
     args = parser.parse_args()
     try:

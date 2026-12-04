@@ -30,6 +30,9 @@ The separate [r4 device-test guide](docs/OOS17-R4-RC1-FLASH.md) covers NTSync,
 Baseband Guard, default-off SDP charging and Droidspaces. The USER_NS-enabled r4 has a matching phone baseline; tagfix1 remains a tested rollback.
 For the USER_NS-enabled r4 sibling and how to return to the off build,
 see the [USER_NS on/off guide](docs/OOS17-R4-USERNS-TEST.md).
+The local [`.202` r5 candidate guide](docs/OOS17-R5-RC1-TEST.md) covers r4 USER_NS
+plus a default-off OGKI HMBIRD provider, opt-in BBRv3 and the MLGO trial.
+The combined Image passed the guest gates. See the [package checksums](docs/OOS17-R5-RC1.SHA256SUMS) and [build pressure report](docs/OOS17-R5-BUILD-PRESSURE.md); phone selection is unconfirmed.
 
 ## Pinning policy
 

@@ -2,14 +2,14 @@
 set -euo pipefail
 
 if [[ $# != 2 && $# != 3 ]]; then
-  echo "Usage: bash pack-ak3.sh <Image> <out-zip> [ksun-susfs|ksun-susfs-pie|ksun-susfs-fq-pie|ksun-susfs-tmpfs|ksun-susfs-r2-rc1|ksun-susfs-r2-ttl-hl|ksun-susfs-r2-ipset|ksun-susfs-r2-nat6|ksun-susfs-r3-rc1|ksun-susfs-r4-rc1|ksun-susfs-r4-rc1-userns|ksun-susfs-r5-rc1]" >&2
+  echo "Usage: bash pack-ak3.sh <Image> <out-zip> [ksun-susfs profile, e.g. ksun-susfs-r6-rc1]" >&2
   exit 2
 fi
 
 image=$(realpath "$1")
 outzip=$(realpath -m "$2")
 profile=${3:-ksun-susfs}
-if [[ $profile != ksun-susfs && $profile != ksun-susfs-pie && $profile != ksun-susfs-fq-pie && $profile != ksun-susfs-tmpfs && $profile != ksun-susfs-r2-rc1 && $profile != ksun-susfs-r2-ttl-hl && $profile != ksun-susfs-r2-ipset && $profile != ksun-susfs-r2-nat6 && $profile != ksun-susfs-r3-rc1 && $profile != ksun-susfs-r4-rc1 && $profile != ksun-susfs-r4-rc1-userns && $profile != ksun-susfs-r5-rc1 ]]; then
+if [[ $profile != ksun-susfs && $profile != ksun-susfs-pie && $profile != ksun-susfs-fq-pie && $profile != ksun-susfs-tmpfs && $profile != ksun-susfs-r2-rc1 && $profile != ksun-susfs-r2-ttl-hl && $profile != ksun-susfs-r2-ipset && $profile != ksun-susfs-r2-nat6 && $profile != ksun-susfs-r3-rc1 && $profile != ksun-susfs-r4-rc1 && $profile != ksun-susfs-r4-rc1-userns && $profile != ksun-susfs-r5-rc1 && $profile != ksun-susfs-r6-rc1 ]]; then
   echo "ERROR: unsupported profile: $profile" >&2
   exit 2
 fi
@@ -82,6 +82,8 @@ elif profile == 'ksun-susfs-r4-rc1-userns':
     kernel_string += ' r4-rc1-userns (r4 + USER_NS)'
 elif profile == 'ksun-susfs-r5-rc1':
     kernel_string += ' r5-rc1 (r4 USER_NS + opt-in OGKI HMBIRD + BBRv3, MLGO trial)'
+elif profile == 'ksun-susfs-r6-rc1':
+    kernel_string += ' r6-rc1 (BBRv3 default, ThinLTO, Oryon tuning)'
 values = {
     'do.check_boot_version': '1',
     'kernel.string': kernel_string,
@@ -103,7 +105,7 @@ chmod +x "$tmp/pkg/anykernel.sh"
 find "$tmp/pkg/tools" -type f -exec chmod +x {} + 2>/dev/null || true
 
 mkdir -p "$(dirname "$outzip")"
-if [[ $profile != ksun-susfs-r5-rc1 ]] && command -v zip >/dev/null 2>&1; then
+if [[ $profile != ksun-susfs-r[56]-rc1 ]] && command -v zip >/dev/null 2>&1; then
   (cd "$tmp/pkg" && zip -q -r -X "$outzip" .)
 else
   python3 - "$tmp/pkg" "$outzip" "$profile" <<'PY'
@@ -119,7 +121,7 @@ with zipfile.ZipFile(output, 'w', zipfile.ZIP_DEFLATED) as zf:
             rel = os.path.relpath(path, root)
             info = zipfile.ZipInfo(rel)
             mode = os.stat(path).st_mode
-            if profile == 'ksun-susfs-r5-rc1':
+            if profile in ('ksun-susfs-r5-rc1', 'ksun-susfs-r6-rc1'):
                 # Keep executable files executable without recording the builder's umask.
                 mode = 0o100755 if mode & 0o111 else 0o100644
             info.external_attr = (mode & 0xffff) << 16

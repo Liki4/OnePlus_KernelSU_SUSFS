@@ -1,6 +1,6 @@
 # Liki4Kernel
 
-Liki4Kernel (`Liki4/OnePlus_KernelSU_SUSFS`) is an automated custom kernel build pipeline for the **OnePlus 13 running OxygenOS** (OOS 15 and OOS 16). It builds KernelSU/KernelSU-Next kernels with SUSFS and a curated set of performance, networking, security, and compatibility patches.
+Liki4Kernel (`Liki4/OnePlus_KernelSU_SUSFS`) is an automated custom kernel build pipeline for the **OnePlus 13 running OxygenOS** (OOS 15, OOS 16 and experimentally OOS 17). It builds KernelSU/KernelSU-Next kernels with SUSFS and a curated set of performance, networking, security, and compatibility patches.
 
 ## Supported targets
 
@@ -34,6 +34,13 @@ The local [`.202` r5 candidate guide](docs/OOS17-R5-RC1-TEST.md) covers r4 USER_
 plus a default-off OGKI HMBIRD provider, opt-in BBRv3 and the MLGO trial.
 The [r5 phone report](oos17-r5-report.txt) matches the [package checksums](docs/OOS17-R5-RC1.SHA256SUMS): Android booted, BBRv3 was available with CUBIC still default, and the OGKI scheduler control was off at collection. See the [feature matrix](OOS17-FEATURE-MATRIX.md) for the distinction between device observations and guest tests, and the [build pressure report](docs/OOS17-R5-BUILD-PRESSURE.md) for host measurements.
 
+The hosted [`oos17-ak3-release` workflow](.github/workflows/oos17-ak3-release.yml)
+(manual `workflow_dispatch` or `workflow_call`, `publish` defaulting to false)
+builds one `.202` **AK3-only snapshot** zip on GitHub-hosted runners: no boot
+image, APK or checksum assets, and no A15/A16 rebuilds. With `publish` enabled
+on `main` it drafts, verifies and publishes the `v2.4.0-r5` release containing
+that zip plus the five byte-unchanged v2.4.0-r4 A15/A16 packages. A successful run checks the embedded configuration, module exports and packaged kernel; it makes no runtime, phone or performance claims.
+
 ## Pinning policy
 
 Kernel source manifests never track moving OnePlusOSS branch names. Each supported target is immutable: its manifest points both OnePlusOSS kernel projects at exact 40-character commit SHAs, and its config filename/model identify the corresponding kernel version.
@@ -47,7 +54,7 @@ Future OnePlus kernel updates are added as **new pinned entries** rather than mo
 
 KernelSU-Next release discovery is dynamic only while a workflow run is planned: the upstream monitor resolves the latest published stable upstream release once, then passes that concrete tag and expected commit SHA into the build. The build itself uses only the immutable 40-character commit SHA; it never consumes `dev`, another moving branch, or a prerelease, and it fails if the release tag no longer points at the monitored snapshot. Classic KernelSU remains available as the alternative KSU option.
 
-For KernelSU-Next releases, both official Manager APKs (standard and spoofed) are downloaded from the same upstream release and checked against their published SHA-256 digests. As of 2026-12-02, the verified stable release is `v3.4.2`, manager version code `33355`, commit `4c706b5938665866ebe16944a481a7b91e3396af`. This policy is not retroactive to the already published `r1` release. OxygenOS 17 is not enabled as a KernelSU-Next stable release target.
+For KernelSU-Next releases, both official Manager APKs (standard and spoofed) are downloaded from the same upstream release and checked against their published SHA-256 digests. As of 2026-12-02, the verified stable release is `v3.4.2`, manager version code `33355`, commit `4c706b5938665866ebe16944a481a7b91e3396af`. This policy is not retroactive to the already published `r1` release. The .202 AK3 snapshot uses its pinned KernelSU-Next release rather than the rolling A15/A16 upstream monitor.
 
 **OOS 15/16 compatibility target:** pair KernelSU-Next `33355` with
 upstream SUSFS `v2.4.0`, pinned to immutable commit

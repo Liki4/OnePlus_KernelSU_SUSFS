@@ -592,6 +592,26 @@ class VerifyKsunSusfsTest(unittest.TestCase):
             with self.subTest(profile=profile), self.assertRaises(ValueError):
                 self.run_verify(config, profile=profile, append_rows=self.USERNS_ROWS)
 
+    def test_r6_is_not_interchangeable_with_phone_tested_r5(self):
+        profile = 'ksun-susfs-r6-rc1'
+        cfg = self.r5_config().replace('180000', '200000').replace(
+            '18.0.0 r510928', '20.0.0 r547379').replace(
+            'CONFIG_LTO_NONE=y', 'CONFIG_LTO_CLANG_THIN=y').replace(
+            'CONFIG_DEFAULT_CUBIC=y', 'CONFIG_DEFAULT_BBR3=y').replace(
+            'CONFIG_DEFAULT_TCP_CONG="cubic"', 'CONFIG_DEFAULT_TCP_CONG="bbr3"')
+        cfg += 'CONFIG_TCP_CONG_CUBIC=y\nCONFIG_LTO_CLANG=y\nCONFIG_CC_OPTIMIZE_FOR_PERFORMANCE=y\n'
+        self.run_verify(cfg, profile=profile, append_rows=self.USERNS_ROWS)
+        for bad in (self.r5_config(), cfg.replace('r547379', 'r510928'),
+                    cfg.replace('CONFIG_CFI_CLANG=y', ''), cfg.replace('CLANG_THIN=y', 'CLANG_FULL=y'),
+                    cfg.replace('"bbr3"', '"cubic"'), cfg.replace('CONFIG_TCP_CONG_CUBIC=y', ''),
+                    cfg.replace('CONFIG_LTO_CLANG=y\n', ''),
+                    cfg.replace('CONFIG_CC_OPTIMIZE_FOR_PERFORMANCE=y\n', ''),
+                    cfg.replace('CONFIG_CC_OPTIMIZE_FOR_PERFORMANCE=y', 'CONFIG_CC_OPTIMIZE_FOR_SIZE=y')):
+            with self.subTest(bad=bad[-60:]), self.assertRaises(ValueError):
+                self.run_verify(bad, profile=profile, append_rows=self.USERNS_ROWS)
+        with self.assertRaises(ValueError):
+            self.run_verify(cfg, profile=self.R5, append_rows=self.USERNS_ROWS)
+
     def test_r5_rejects_missing_or_changed_config(self):
         config = self.r5_config()
         for required, replacement in (
@@ -629,6 +649,12 @@ class VerifyKsunSusfsTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td:
             result = subprocess.run(['bash', str(TARGET / 'pack-ak3.sh'), td + '/Image',
                                      td + '/out.zip', self.R5], text=True, capture_output=True)
+        self.assertIn('Image not found', result.stderr)
+
+    def test_r6_packager_recognizes_distinct_profile(self):
+        with tempfile.TemporaryDirectory() as td:
+            result = subprocess.run(['bash', str(TARGET / 'pack-ak3.sh'), td + '/Image',
+                                     td + '/new.zip', 'ksun-susfs-r6-rc1'], text=True, capture_output=True)
         self.assertIn('Image not found', result.stderr)
 
     def test_workflow_fragment_composition(self):

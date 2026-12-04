@@ -19,6 +19,7 @@ R3 = "ksun-susfs-r3-rc1"
 R4 = "ksun-susfs-r4-rc1"
 R4_USERNS = R4 + "-userns"
 R5 = "ksun-susfs-r5-rc1"
+R6 = "ksun-susfs-r6-rc1"
 R2_PROFILES = (R2, TTL_HL, IPSET, NAT6, R3, R4)
 NAT6_KEYS = {"CONFIG_IP6_NF_NAT", "CONFIG_IP6_NF_TARGET_MASQUERADE"}
 TTL_HL_KEYS = {
@@ -86,7 +87,7 @@ BASELINE_DISABLED = (
 def verify(image, symvers, profile="baseline", config_out=None):
     display_profile = profile
     # Both use the R4-on config, tag and exact 9,450 + 6 export gates.
-    userns = profile in (R4_USERNS, R5)
+    userns = profile in (R4_USERNS, R5, R6)
     if userns:
         profile = R4
     binary = image.read_bytes()
@@ -172,12 +173,21 @@ def verify(image, symvers, profile="baseline", config_out=None):
             forbidden.difference_update(line.partition("=")[0] for line in r4_lines)
         if active.intersection(forbidden):
             raise ValueError("feature options enabled in stock-like profile")
-    if display_profile in ("features-bbr3", R5):
+    if display_profile in ("features-bbr3", R5, R6):
         required.update(FEATURES.with_name("bbr3.fragment").read_text().splitlines())
     elif re.search(r"^CONFIG_TCP_CONG_BBR3=[ym]$", config, re.M):
         raise ValueError("unexpected BBRv3 in the stock-networking profile")
-    if display_profile == R5:
+    if display_profile in (R5, R6):
         required.add("CONFIG_HMBIRD_SCHED=y")
+    compiler = "r510928"
+    if display_profile == R6:
+        compiler = "r547379"
+        required.difference_update(("CONFIG_CLANG_VERSION=180000", "CONFIG_LTO_NONE=y",
+                                    "CONFIG_DEFAULT_CUBIC=y", 'CONFIG_DEFAULT_TCP_CONG="cubic"'))
+        required.update(("CONFIG_CLANG_VERSION=200000", "CONFIG_LTO_CLANG=y",
+                         "CONFIG_LTO_CLANG_THIN=y", "CONFIG_CC_OPTIMIZE_FOR_PERFORMANCE=y",
+                         "CONFIG_DEFAULT_BBR3=y", 'CONFIG_DEFAULT_TCP_CONG="bbr3"',
+                         "CONFIG_TCP_CONG_CUBIC=y"))
     if profile in ("features-guard", R4):
         required.update(FEATURES.with_name("guard.fragment").read_text().splitlines())
     elif "CONFIG_BBG=y" in config.splitlines():
@@ -191,8 +201,8 @@ def verify(image, symvers, profile="baseline", config_out=None):
         raise ValueError("missing effective config: " + ", ".join(sorted(missing)))
     if profile != "baseline" and not release.endswith(b"-Liki4Kernel-4k"):
         raise ValueError("missing Liki4Kernel branding or 4K release suffix")
-    if not re.search(r'^CONFIG_CC_VERSION_TEXT="[^"\n]*r510928\b', config, re.M):
-        raise ValueError("expected clang r510928")
+    if not re.search(rf'^CONFIG_CC_VERSION_TEXT="[^"\n]*\b{compiler}\b', config, re.M):
+        raise ValueError(f"expected clang {compiler}")
     pem = Path(__file__).with_name("gki-module-signer.pem").read_text()
     der = ssl.PEM_cert_to_DER_cert(pem)
     if hashlib.sha256(der).hexdigest() != CERT or der not in binary:
@@ -209,8 +219,8 @@ def verify(image, symvers, profile="baseline", config_out=None):
     if fingerprint != SYMVERS:
         raise ValueError(f"export table differs from build 15863337 ({fingerprint})")
     if profile in (R3, R4) and b'v3.4.2\0' not in binary:
-        if display_profile == R5:
-            raise ValueError('missing KSUN v3.4.2 release tag in r5 Image')
+        if display_profile in (R5, R6):
+            raise ValueError(f'missing KSUN v3.4.2 release tag in {display_profile} Image')
         if profile == R4:
             raise ValueError('missing KSUN v3.4.2 release tag in r4 Image')
         raise ValueError('missing KSUN v3.4.2 release tag in r3 Image')
@@ -226,7 +236,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("image", type=Path)
     parser.add_argument("symvers", type=Path)
-    parser.add_argument("--profile", choices=("baseline", "features", "features-guard", "features-bbr3") + ROOT_PROFILES + (R4_USERNS, R5), default="baseline")
+    parser.add_argument("--profile", choices=("baseline", "features", "features-guard", "features-bbr3") + ROOT_PROFILES + (R4_USERNS, R5, R6), default="baseline")
     parser.add_argument("--config-out", type=Path)
     args = parser.parse_args()
     try:

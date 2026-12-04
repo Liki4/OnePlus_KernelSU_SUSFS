@@ -1,13 +1,18 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-if [[ $# != 2 ]]; then
-  echo "Usage: bash pack-ak3.sh <Image> <out-zip>" >&2
+if [[ $# != 2 && $# != 3 ]]; then
+  echo "Usage: bash pack-ak3.sh <Image> <out-zip> [ksun-susfs|ksun-susfs-pie|ksun-susfs-fq-pie|ksun-susfs-tmpfs|ksun-susfs-r2-rc1|ksun-susfs-r2-ttl-hl|ksun-susfs-r2-ipset|ksun-susfs-r2-nat6|ksun-susfs-r3-rc1|ksun-susfs-r4-rc1|ksun-susfs-r4-rc1-userns]" >&2
   exit 2
 fi
 
 image=$(realpath "$1")
 outzip=$(realpath -m "$2")
+profile=${3:-ksun-susfs}
+if [[ $profile != ksun-susfs && $profile != ksun-susfs-pie && $profile != ksun-susfs-fq-pie && $profile != ksun-susfs-tmpfs && $profile != ksun-susfs-r2-rc1 && $profile != ksun-susfs-r2-ttl-hl && $profile != ksun-susfs-r2-ipset && $profile != ksun-susfs-r2-nat6 && $profile != ksun-susfs-r3-rc1 && $profile != ksun-susfs-r4-rc1 && $profile != ksun-susfs-r4-rc1-userns ]]; then
+  echo "ERROR: unsupported profile: $profile" >&2
+  exit 2
+fi
 ak3_commit=e1e9dce98430c5c6f231f7094a8c7f4ecaf50948
 [[ -f $image ]] || { echo "ERROR: Image not found: $image" >&2; exit 1; }
 [[ ! -e $outzip ]] || { echo "ERROR: refusing to overwrite $outzip" >&2; exit 1; }
@@ -43,16 +48,41 @@ ksu_type=KSUN
 ksu_version=33355
 susfs_version=v2.4.0
 INFO
+if [[ $profile != ksun-susfs ]]; then
+  printf 'profile=%s\n' "$profile" >> "$tmp/pkg/OP13-6.6.118_A17_202.txt"
+fi
 
-python3 - "$tmp/pkg/anykernel.sh" <<'PY'
+python3 - "$tmp/pkg/anykernel.sh" "$profile" <<'PY'
 import re
 import sys
 from pathlib import Path
 path = Path(sys.argv[1])
+profile = sys.argv[2]
 text = path.read_text()
+kernel_string = 'Liki4Kernel OP13 OOS 17 (.202) KSUN 33355 + SUSFS v2.4.0'
+if profile == 'ksun-susfs-pie':
+    kernel_string += ' + PIE (rc1)'
+elif profile == 'ksun-susfs-fq-pie':
+    kernel_string += ' + FQ-PIE (rc1)'
+elif profile == 'ksun-susfs-tmpfs':
+    kernel_string += ' + tmpfs xattr/ACL (rc1)'
+elif profile == 'ksun-susfs-r2-rc1':
+    kernel_string += ' r2-rc1 (CAKE, PIE, FQ-PIE, tmpfs xattr/ACL)'
+elif profile == 'ksun-susfs-r2-ttl-hl':
+    kernel_string += ' r2 + TTL/HL (rc1)'
+elif profile == 'ksun-susfs-r2-ipset':
+    kernel_string += ' r2 + IP sets/xt_set (rc1)'
+elif profile == 'ksun-susfs-r2-nat6':
+    kernel_string += ' r2 + IPv6 NAT/MASQUERADE (rc1)'
+elif profile == 'ksun-susfs-r3-rc1':
+    kernel_string += ' r3-rc1 (CAKE, PIE, FQ-PIE, tmpfs ACL/xattr, TTL/HL, IP sets, IPv6 NAT)'
+elif profile == 'ksun-susfs-r4-rc1':
+    kernel_string += ' r4-rc1 (r3 + NTSync, Baseband Guard, opt-in SDP, Droidspaces kernel prerequisites)'
+elif profile == 'ksun-susfs-r4-rc1-userns':
+    kernel_string += ' r4-rc1-userns (r4 + USER_NS)'
 values = {
     'do.check_boot_version': '1',
-    'kernel.string': 'Liki4Kernel OP13 OOS 17 (.202) KSUN 33355 + SUSFS v2.4.0',
+    'kernel.string': kernel_string,
     'block': 'boot',
     'is_slot_device': 'auto',
     'patch_vbmeta_flag': 'auto',

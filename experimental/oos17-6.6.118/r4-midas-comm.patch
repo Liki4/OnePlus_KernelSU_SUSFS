@@ -1,0 +1,33 @@
+--- a/kernel/pid.c
++++ b/kernel/pid.c
+@@ -33,6 +33,7 @@
+ #include <linux/init.h>
+ #include <linux/rculist.h>
+ #include <linux/memblock.h>
++#include <linux/module.h>
+ #include <linux/pid_namespace.h>
+ #include <linux/init_task.h>
+ #include <linux/syscalls.h>
+@@ -422,7 +423,21 @@
+ 
+ struct task_struct *find_task_by_vpid(pid_t vnr)
+ {
+-	return find_task_by_pid_ns(vnr, task_active_pid_ns(current));
++	struct task_struct *task = find_task_by_pid_ns(vnr, task_active_pid_ns(current));
++#if defined(CONFIG_PID_NS) && defined(CONFIG_MODULES) && defined(CONFIG_STACKTRACE_BUILD_ID)
++	/* The .202 MIDAS binary's sole call copies comm even when the PID has disappeared. Only that exact binary may receive this static read-only name source. */
++	static struct task_struct missing_midas_name __ro_after_init = { .comm = "<unavailable>" };
++	static const u8 midas_id[] = {0xed,0x3e,0xe3,0x03,0xb7,0x15,0xb2,0xd6,0xb9,0x18,0x20,0x5b,0xec,0x6c,0x46,0x56,0xb5,0x1a,0xc1,0x28};
++	if (unlikely(!task)) {
++		struct module *mod;
++		preempt_disable();
++		mod = __module_text_address(_RET_IP_);
++		if (mod && !strcmp(mod->name, "oplus_bsp_midas") && !memcmp(mod->build_id, midas_id, sizeof(midas_id)))
++			task = &missing_midas_name;
++		preempt_enable();
++	}
++#endif
++	return task;
+ }
+ EXPORT_SYMBOL_GPL(find_task_by_vpid);
+ 

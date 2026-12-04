@@ -1,0 +1,215 @@
+OP13-BASELINE v2
+model=CPH2653
+build=CPH2653_17.0.1.202(EX01)
+incremental=V.R4T3.3c2f68a-1536804-1545cf6
+kernel=6.6.118-android15-8-Liki4Kernel-4k
+uid=0
+selinux=Enforcing
+kernel_notes_sha256=ba77c806d51270f3a4f8c103d69b858b57cf63aea0fcb86f631242623edaeea0
+
+[compiled: running kernel]
+config_text_sha256=8836edfbbb362e183ff01ac0747a47d187a8dacd20af1ba6dc30e10ffb88943c
+CONFIG_KSU=y
+CONFIG_KSU_SUSFS=y
+CONFIG_UNICODE=y
+CONFIG_TCP_CONG_BBR=y
+CONFIG_TCP_CONG_BBR3=not-listed
+CONFIG_DEFAULT_TCP_CONG="cubic"
+CONFIG_NET_SCH_FQ=y
+CONFIG_NET_SCH_FQ_CODEL=y
+CONFIG_NET_SCH_CAKE=y
+CONFIG_NET_SCH_PIE=y
+CONFIG_NET_SCH_FQ_PIE=y
+CONFIG_NET_SCH_DEFAULT=n
+CONFIG_TMPFS=y
+CONFIG_TMPFS_XATTR=y
+CONFIG_TMPFS_POSIX_ACL=y
+CONFIG_NETFILTER_XT_MATCH_HL=y
+CONFIG_IP_NF_TARGET_TTL=y
+CONFIG_IP6_NF_TARGET_HL=y
+CONFIG_IP_SET=y
+CONFIG_NF_NAT=y
+CONFIG_IP6_NF_NAT=y
+CONFIG_IP6_NF_TARGET_MASQUERADE=y
+CONFIG_NTSYNC=y
+CONFIG_BBG=y
+CONFIG_OPLUS_SDP_900MA=y
+CONFIG_UTS_NS=y
+CONFIG_NET_NS=y
+CONFIG_USER_NS=y
+CONFIG_PID_NS=y
+CONFIG_SYSVIPC=y
+CONFIG_POSIX_MQUEUE=y
+CONFIG_LTO_NONE=y
+CONFIG_LTO_CLANG_THIN=n
+CONFIG_IPC_NS=y
+CONFIG_DEVTMPFS=y
+CONFIG_MACVLAN=y
+CONFIG_VETH=y
+CONFIG_BRIDGE=y
+CONFIG_OVERLAY_FS=y
+CONFIG_SECCOMP_FILTER=y
+
+[live network: selected vs available]
+tcp_default=cubic
+tcp_available=reno bbr cubic
+qdisc_default=pfifo_fast
+attached_qdisc=noqueue dev=lo
+attached_qdisc=noqueue dev=dummy0
+attached_qdisc=htb dev=ifb0
+attached_qdisc=htb dev=ifb0
+attached_qdisc=pfifo_fast dev=ifb1
+attached_qdisc=pfifo_fast dev=rmnet_ipa0
+attached_qdisc=pfifo_fast dev=ifb2
+attached_qdisc=mq dev=rmnet_data2
+attached_qdisc=pfifo_fast dev=rmnet_data2
+attached_qdisc=pfifo_fast dev=rmnet_data2
+attached_qdisc=pfifo_fast dev=rmnet_data2
+attached_qdisc=pfifo_fast dev=rmnet_data2
+attached_qdisc=pfifo_fast dev=rmnet_data2
+attached_qdisc=pfifo_fast dev=rmnet_data2
+attached_qdisc=pfifo_fast dev=rmnet_data2
+attached_qdisc=pfifo_fast dev=rmnet_data2
+attached_qdisc=pfifo_fast dev=rmnet_data2
+attached_qdisc=pfifo_fast dev=rmnet_data2
+attached_qdisc=pfifo_fast dev=rmnet_data2
+attached_qdisc=pfifo_fast dev=rmnet_data2
+attached_qdisc=pfifo_fast dev=rmnet_data2
+attached_qdisc=pfifo_fast dev=rmnet_data2
+attached_qdisc=pfifo_fast dev=rmnet_data2
+attached_qdisc=pfifo_fast dev=rmnet_data2
+attached_qdisc=pfifo_fast dev=rmnet_data2
+attached_qdisc=pfifo_fast dev=rmnet_data2
+attached_qdisc=pfifo_fast dev=rmnet_data2
+attached_qdisc=pfifo_fast dev=rmnet_data2
+attached_qdisc=pfifo_fast dev=rmnet_data2
+attached_qdisc=pfifo_fast dev=rmnet_data2
+attached_qdisc=pfifo_fast dev=rmnet_data2
+attached_qdisc=pfifo_fast dev=rmnet_data2
+attached_qdisc=pfifo_fast dev=rmnet_data2
+attached_qdisc=pfifo_fast dev=rmnet_data2
+attached_qdisc=pfifo_fast dev=rmnet_data2
+attached_qdisc=pfifo_fast dev=rmnet_data2
+attached_qdisc=pfifo_fast dev=rmnet_data2
+attached_qdisc=pfifo_fast dev=rmnet_data2
+attached_qdisc=pfifo_fast dev=rmnet_data2
+attached_qdisc=clsact dev=rmnet_data2
+attached_qdisc=mq dev=rmnet_data0
+attached_qdisc=pfifo_fast dev=rmnet_data0
+attached_qdisc=pfifo_fast dev=rmnet_data0
+attached_qdisc=pfifo_fast dev=rmnet_data0
+attached_qdisc=pfifo_fast dev=rmnet_data0
+attached_qdisc=pfifo_fast dev=rmnet_data0
+attached_qdisc=pfifo_fast dev=rmnet_data0
+attached_qdisc=pfifo_fast dev=rmnet_data0
+attached_qdisc=pfifo_fast dev=rmnet_data0
+attached_qdisc=pfifo_fast dev=rmnet_data0
+attached_qdisc=pfifo_fast dev=rmnet_data0
+attached_qdisc=pfifo_fast dev=rmnet_data0
+attached_qdisc=pfifo_fast dev=rmnet_data0
+attached_qdisc=pfifo_fast dev=rmnet_data0
+attached_qdisc=pfifo_fast dev=rmnet_data0
+attached_qdisc=pfifo_fast dev=rmnet_data0
+attached_qdisc=pfifo_fast dev=rmnet_data0
+attached_qdisc=pfifo_fast dev=rmnet_data0
+attached_qdisc=pfifo_fast dev=rmnet_data0
+attached_qdisc=pfifo_fast dev=rmnet_data0
+attached_qdisc=pfifo_fast dev=rmnet_data0
+attached_qdisc=pfifo_fast dev=rmnet_data0
+attached_qdisc=pfifo_fast dev=rmnet_data0
+attached_qdisc=pfifo_fast dev=rmnet_data0
+attached_qdisc=pfifo_fast dev=rmnet_data0
+attached_qdisc=pfifo_fast dev=rmnet_data0
+attached_qdisc=pfifo_fast dev=rmnet_data0
+attached_qdisc=pfifo_fast dev=rmnet_data0
+attached_qdisc=pfifo_fast dev=rmnet_data0
+attached_qdisc=pfifo_fast dev=rmnet_data0
+attached_qdisc=pfifo_fast dev=rmnet_data0
+attached_qdisc=pfifo_fast dev=rmnet_data0
+attached_qdisc=mq dev=rmnet_data1
+attached_qdisc=pfifo_fast dev=rmnet_data1
+attached_qdisc=pfifo_fast dev=rmnet_data1
+attached_qdisc=pfifo_fast dev=rmnet_data1
+attached_qdisc=pfifo_fast dev=rmnet_data1
+attached_qdisc=pfifo_fast dev=rmnet_data1
+attached_qdisc=pfifo_fast dev=rmnet_data1
+attached_qdisc=pfifo_fast dev=rmnet_data1
+attached_qdisc=pfifo_fast dev=rmnet_data1
+attached_qdisc=pfifo_fast dev=rmnet_data1
+attached_qdisc=pfifo_fast dev=rmnet_data1
+attached_qdisc=pfifo_fast dev=rmnet_data1
+attached_qdisc=pfifo_fast dev=rmnet_data1
+attached_qdisc=pfifo_fast dev=rmnet_data1
+attached_qdisc=pfifo_fast dev=rmnet_data1
+attached_qdisc=pfifo_fast dev=rmnet_data1
+attached_qdisc=pfifo_fast dev=rmnet_data1
+attached_qdisc=pfifo_fast dev=rmnet_data1
+attached_qdisc=pfifo_fast dev=rmnet_data1
+attached_qdisc=pfifo_fast dev=rmnet_data1
+attached_qdisc=pfifo_fast dev=rmnet_data1
+attached_qdisc=pfifo_fast dev=rmnet_data1
+attached_qdisc=pfifo_fast dev=rmnet_data1
+attached_qdisc=pfifo_fast dev=rmnet_data1
+attached_qdisc=pfifo_fast dev=rmnet_data1
+attached_qdisc=pfifo_fast dev=rmnet_data1
+attached_qdisc=pfifo_fast dev=rmnet_data1
+attached_qdisc=pfifo_fast dev=rmnet_data1
+attached_qdisc=pfifo_fast dev=rmnet_data1
+attached_qdisc=pfifo_fast dev=rmnet_data1
+attached_qdisc=pfifo_fast dev=rmnet_data1
+attached_qdisc=pfifo_fast dev=rmnet_data1
+attached_qdisc=clsact dev=rmnet_data1
+attached_qdisc=mq dev=wlan0
+attached_qdisc=pfifo_fast dev=wlan0
+attached_qdisc=pfifo_fast dev=wlan0
+attached_qdisc=pfifo_fast dev=wlan0
+attached_qdisc=pfifo_fast dev=wlan0
+attached_qdisc=pfifo_fast dev=wlan0
+attached_qdisc=pfifo_fast dev=wlan0
+attached_qdisc=pfifo_fast dev=wlan0
+attached_qdisc=pfifo_fast dev=wlan0
+attached_qdisc=pfifo_fast dev=wlan0
+attached_qdisc=pfifo_fast dev=wlan0
+attached_qdisc=pfifo_fast dev=wlan0
+attached_qdisc=pfifo_fast dev=wlan0
+attached_qdisc=pfifo_fast dev=wlan0
+attached_qdisc=pfifo_fast dev=wlan0
+attached_qdisc=pfifo_fast dev=wlan0
+attached_qdisc=pfifo_fast dev=wlan0
+attached_qdisc=pfifo_fast dev=wlan0
+attached_qdisc=htb dev=rmnet_data3
+attached_qdisc=ppq dev=rmnet_data3
+attached_qdisc=htb dev=rmnet_data3
+attached_qdisc=tsd dev=rmnet_data3
+attached_qdisc=sfq dev=rmnet_data3
+attached_qdisc=htb dev=rmnet_data3
+attached_qdisc=tsd dev=rmnet_data3
+attached_qdisc=clsact dev=rmnet_data3
+ipv4_ttl_match=registered
+ipv6_hl_match=registered
+ipv4_TTL_rewrite=registered
+ipv6_HL_rewrite=registered
+ip6tables_nat=registered
+
+[live scheduler: module / selected DT / state are independent]
+oplus_bsp_sched_ext=present
+dt_version_type=HMBIRD_OGKI
+vendor_scx_enable=unavailable
+hmbird_proc_enable=unavailable
+sched_ext_state=unavailable
+
+[other runtime interfaces]
+active_lsms=capability,selinux,bpf,baseband_guard
+ntsync_registration=10:258
+ntsync_node=present (Android app permissions not tested)
+sdp_override=V2 /soc/oplus,wired: oplus_spec,input-power-mw[1] = 2250 mW = 450 mA at 5000 mV  [NOT APPLIED, want 4500 mW]
+enabled=0 target=900 mA
+
+[Droidspaces prerequisites: observation only, no container started]
+ns_pid=observable
+ns_ipc=observable
+ns_mnt=observable
+ns_net=observable
+ns_uts=observable
+mqueue_fs=registered
+OP13-BASELINE-DONE

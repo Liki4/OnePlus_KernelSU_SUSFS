@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-if [[ $# != 4 || ( $1 != smoke && $1 != btf && $1 != ksun ) ]]; then
-  echo "Usage: $0 {smoke|btf|ksun} Image extracted-system-module-directory new-serial-log" >&2
+if [[ $# != 4 || ( $1 != smoke && $1 != btf && $1 != ksun && $1 != pie && $1 != fq-pie && $1 != tmpfs && $1 != cake ) ]]; then
+  echo "Usage: $0 {smoke|btf|ksun|pie|fq-pie|tmpfs|cake} Image extracted-system-module-directory new-serial-log" >&2
   exit 2
 fi
 mode=$1
@@ -22,10 +22,16 @@ mods=(libarc4 rfkill bluetooth tls)
 for mod in "${mods[@]}"; do cp "$modules/$mod.ko" .; done
 sha256sum --check "$src/modules.sha256"
 
-"$clang" --target=aarch64-linux-gnu -fuse-ld=lld -Os -static -fno-stack-protector \
+probe="$src/$mode-init.c"
+flags=()
+if [[ $mode == fq-pie ]]; then
+  probe="$src/pie-init.c"
+  flags=(-DPROBE_FQ_PIE)
+fi
+"$clang" "${flags[@]}" --target=aarch64-linux-gnu -fuse-ld=lld -Os -static -fno-stack-protector \
   -fno-builtin -nostdlib -nostdinc -I"$ack/tools/include/nolibc" \
   -isystem "$("$clang" -print-resource-dir)/include" -isystem "$out/usr/include" \
-  -o init "$src/$mode-init.c"
+  -o init "$probe"
 {
   printf '%s\n' 'dir /dev 0755 0 0' 'dir /sys 0755 0 0' 'dir /proc 0755 0 0' \
     'dir /mnt 0755 0 0' 'nod /dev/console 0600 0 0 c 5 1' \
@@ -46,6 +52,10 @@ if [[ $mode == smoke ]]; then
 elif [[ $mode == ksun ]]; then
   grep '^OP13-' serial.txt
   grep -qx OP13-KSUN-SUSFS-PASSED serial.txt
+elif [[ $mode == pie || $mode == fq-pie || $mode == tmpfs || $mode == cake ]]; then
+  label=${mode^^}
+  grep -E "^($label-|OP13-$label-)" serial.txt
+  grep -Fxq "OP13-$label-PASSED" serial.txt
 else
   grep '^BTF-' serial.txt
   grep -qx BTF-PROBE-DONE serial.txt

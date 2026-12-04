@@ -20,13 +20,18 @@ printf 'OP13-BASELINE v2\nmodel=%s\nbuild=%s\nincremental=%s\nkernel=%s\nuid=%s\
     "$(getprop ro.product.model)" "$(getprop ro.build.display.id)" \
     "$(getprop ro.build.version.incremental)" "$(uname -r)" "$(id -u)"
 printf 'selinux=%s\n' "$(getenforce 2>/dev/null || echo unavailable)"
+if available sha256sum && notes=$(sha256sum /sys/kernel/notes 2>/dev/null); then
+    printf 'kernel_notes_sha256=%s\n' "${notes%% *}"
+else
+    echo 'kernel_notes_sha256=unavailable'
+fi
 
 printf '\n[compiled: running kernel]\n'
 if available gzip && rows=$(
     # Android printf is an executable: never put the full IKCONFIG in argv.
     { gzip -dc /proc/config.gz 2>/dev/null && echo 'END-OF-IKCONFIG'; } | awk '
         BEGIN {
-            n=split("KSU KSU_SUSFS UNICODE TCP_CONG_BBR TCP_CONG_BBR3 DEFAULT_TCP_CONG NET_SCH_FQ NET_SCH_FQ_CODEL NET_SCH_CAKE NET_SCH_PIE NET_SCH_FQ_PIE NET_SCH_DEFAULT TMPFS TMPFS_XATTR TMPFS_POSIX_ACL NETFILTER_XT_MATCH_HL IP_NF_TARGET_TTL IP6_NF_TARGET_HL IP_SET NF_NAT IP6_NF_NAT IP6_NF_TARGET_MASQUERADE NTSYNC BBG OPLUS_SDP_900MA UTS_NS NET_NS USER_NS PID_NS SYSVIPC POSIX_MQUEUE LTO_NONE LTO_CLANG_THIN", k)
+            n=split("KSU KSU_SUSFS UNICODE TCP_CONG_BBR TCP_CONG_BBR3 DEFAULT_TCP_CONG NET_SCH_FQ NET_SCH_FQ_CODEL NET_SCH_CAKE NET_SCH_PIE NET_SCH_FQ_PIE NET_SCH_DEFAULT TMPFS TMPFS_XATTR TMPFS_POSIX_ACL NETFILTER_XT_MATCH_HL IP_NF_TARGET_TTL IP6_NF_TARGET_HL IP_SET NF_NAT IP6_NF_NAT IP6_NF_TARGET_MASQUERADE NTSYNC BBG OPLUS_SDP_900MA UTS_NS NET_NS USER_NS PID_NS SYSVIPC POSIX_MQUEUE LTO_NONE LTO_CLANG_THIN IPC_NS DEVTMPFS MACVLAN VETH BRIDGE OVERLAY_FS SECCOMP_FILTER", k)
         }
         /^CONFIG_/ {
             pos=index($0,"="); if (pos) {v[substr($0,8,pos-8)]=substr($0,pos+1); seen=1}
@@ -103,4 +108,17 @@ else
     echo 'ntsync_node=not-observed'
 fi
 value sdp_override /proc/sdp900ma
+printf '\n[Droidspaces prerequisites: observation only, no container started]\n'
+for ns in pid ipc mnt net uts; do
+    if readlink "/proc/self/ns/$ns" >/dev/null 2>&1; then
+        printf 'ns_%s=observable\n' "$ns"
+    else
+        printf 'ns_%s=unavailable\n' "$ns"
+    fi
+done
+if [ -r /proc/filesystems ]; then
+    awk '$NF=="mqueue"{found=1} END{print "mqueue_fs=" (found?"registered":"not-listed")}' /proc/filesystems
+else
+    echo 'mqueue_fs=unavailable'
+fi
 echo 'OP13-BASELINE-DONE'

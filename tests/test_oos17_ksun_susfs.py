@@ -61,7 +61,7 @@ def synthetic_image(config_text, release=b'6.6.118-android15-8-Liki4Kernel-4k'):
     blob = b'IKCFG_ST' + gzip.compress(config_text.encode()) + b'IKCFG_ED'
     body[1024:1024 + len(blob)] = blob
     body[3072:3072 + len(der)] = der
-    return bytes(body)
+    return bytes(body) + b'v3.4.2\0'
 
 
 def valid_config(verify_mod, extra=(), omit=()):
@@ -84,11 +84,17 @@ class VerifyKsunSusfsTest(unittest.TestCase):
     def setUp(self):
         self.verify_mod = load_verify()
 
-    def run_verify(self, config, profile='ksun-susfs'):
+    def run_verify(self, config, profile='ksun-susfs', rows=None, append_rows=None):
         with tempfile.TemporaryDirectory() as td:
             image = Path(td) / 'Image'
             image.write_bytes(synthetic_image(config))
-            symvers = symvers_file(td, self.verify_mod)
+            if rows is None:
+                symvers = symvers_file(td, self.verify_mod)
+            else:
+                symvers = symvers_file(td, self.verify_mod, rows=rows)
+            if append_rows is not None:
+                with symvers.open('ab') as fh:
+                    fh.write(('\n'.join(append_rows) + '\n').encode())
             self.verify_mod.verify(image, symvers, profile, Path(td) / 'kernel.config')
 
     def test_valid_ksun_susfs_image_passes(self):
@@ -405,6 +411,14 @@ class VerifyKsunSusfsTest(unittest.TestCase):
     def test_valid_r3_combination_passes(self):
         self.run_verify(self.r3_config(), profile='ksun-susfs-r3-rc1')
 
+    def test_r3_rejects_legacy_manager_tag(self):
+        with tempfile.TemporaryDirectory() as td:
+            image = Path(td) / 'Image'
+            image.write_bytes(synthetic_image(self.r3_config()).replace(b'v3.4.2\0', b'v0.0.1\0'))
+            symvers = symvers_file(td, self.verify_mod)
+            with self.assertRaisesRegex(ValueError, 'missing KSUN v3.4.2 release tag in r3 Image'):
+                self.verify_mod.verify(image, symvers, 'ksun-susfs-r3-rc1', Path(td) / 'kernel.config')
+
     def test_r3_rejects_missing_required_flags(self):
         flags=tuple(x for x in self.r3_config().splitlines() if x.startswith(('CONFIG_IP_SET','CONFIG_NETFILTER_XT_SET','CONFIG_IP_NF_TARGET_TTL','CONFIG_IP6_NF_TARGET_HL','CONFIG_NETFILTER_XT_TARGET_HL','CONFIG_NF_NAT','CONFIG_NETFILTER_XT_NAT','CONFIG_NETFILTER_XT_TARGET_MASQUERADE','CONFIG_IP6_NF_','CONFIG_NET_SCH_','CONFIG_TMPFS_','CONFIG_KSU=')))
         for missing in flags:
@@ -423,6 +437,144 @@ class VerifyKsunSusfsTest(unittest.TestCase):
             with self.subTest(profile=profile):
                 with self.assertRaises(ValueError):
                     self.run_verify(self.r3_config(),profile=profile)
+
+    def r4_config(self, extra=(), omit=()):
+        intended = (
+            'CONFIG_NTSYNC=y',
+            'CONFIG_OPLUS_SDP_900MA=y',
+            'CONFIG_SYSVIPC=y',
+            'CONFIG_POSIX_MQUEUE=y',
+            'CONFIG_IPC_NS=y',
+            'CONFIG_PID_NS=y',
+            '# CONFIG_USER_NS is not set',
+            'CONFIG_DEVTMPFS=y',
+            'CONFIG_NETFILTER_XT_MATCH_ADDRTYPE=y',
+            'CONFIG_IP_NF_TARGET_REJECT=y',
+            'CONFIG_IP6_NF_TARGET_REJECT=y',
+            'CONFIG_NETFILTER_XT_TARGET_LOG=y',
+            'CONFIG_NETFILTER_XT_MATCH_RECENT=y',
+            'CONFIG_MACVLAN=y',
+        )
+        guard = tuple((TARGET / 'guard.fragment').read_text().splitlines())
+        required = intended + guard + (
+            'CONFIG_SECCOMP_FILTER=y',
+            'CONFIG_UTS_NS=y',
+            'CONFIG_NET_NS=y',
+            'CONFIG_MODULE_ALLOW_BTF_MISMATCH=y',
+            'CONFIG_ANDROID_KABI_RESERVE=y',
+            'CONFIG_STACKTRACE_BUILD_ID=y',
+        )
+        return self.r3_config(extra=required + tuple(extra), omit=omit)
+
+    def test_valid_r4_combination_passes(self):
+        self.run_verify(self.r4_config(), profile='ksun-susfs-r4-rc1')
+
+    def test_r4_rejects_missing_one_requirement_from_each_feature_group(self):
+        for missing in ('CONFIG_NTSYNC=y', 'CONFIG_BBG=y', 'CONFIG_OPLUS_SDP_900MA=y', 'CONFIG_SYSVIPC=y'):
+            with self.subTest(missing=missing):
+                with self.assertRaises(ValueError):
+                    self.run_verify(self.r4_config(omit=(missing,)), profile='ksun-susfs-r4-rc1')
+
+    def test_r4_rejects_missing_r3_cake_or_root(self):
+        for missing in ('CONFIG_NET_SCH_CAKE=y', 'CONFIG_KSU=y'):
+            with self.subTest(missing=missing):
+                with self.assertRaises(ValueError):
+                    self.run_verify(self.r4_config(omit=(missing,)), profile='ksun-susfs-r4-rc1')
+
+    def test_r4_rejects_changed_guard_lsm_or_boot_protection(self):
+        for missing in ('# CONFIG_BBG_BLOCK_BOOT is not set', 'CONFIG_LSM="landlock,lockdown,yama,loadpin,safesetid,selinux,smack,tomoyo,apparmor,bpf,baseband_guard"'):
+            with self.subTest(missing=missing):
+                with self.assertRaises(ValueError):
+                    self.run_verify(self.r4_config(omit=(missing,)), profile='ksun-susfs-r4-rc1')
+
+    def test_r4_rejects_legacy_manager_tag(self):
+        with tempfile.TemporaryDirectory() as td:
+            image = Path(td) / 'Image'
+            image.write_bytes(synthetic_image(self.r4_config()).replace(b'v3.4.2\0', b'v0.0.1\0'))
+            symvers = symvers_file(td, self.verify_mod)
+            with self.assertRaisesRegex(ValueError, 'missing KSUN v3.4.2 release tag'):
+                self.verify_mod.verify(image, symvers, 'ksun-susfs-r4-rc1', Path(td) / 'kernel.config')
+
+    def test_r4_rejects_bbr3(self):
+        with self.assertRaises(ValueError):
+            self.run_verify(self.r4_config(extra=('CONFIG_TCP_CONG_BBR3=y',)), profile='ksun-susfs-r4-rc1')
+
+    def test_r3_rejects_r4_combination(self):
+        with self.assertRaises(ValueError):
+            self.run_verify(self.r4_config(), profile='ksun-susfs-r3-rc1')
+
+    def test_r4_rejects_enabled_user_ns(self):
+        with self.assertRaises(ValueError):
+            self.run_verify(self.r4_config(extra=('CONFIG_USER_NS=y',)), profile='ksun-susfs-r4-rc1')
+
+    USERNS_ROWS = (
+        '0x174c41e4\tfrom_kgid\tvmlinux\tEXPORT_SYMBOL\t',
+        '0x17f5c17e\tmake_kuid\tvmlinux\tEXPORT_SYMBOL\t',
+        '0x890269f9\tfrom_kuid\tvmlinux\tEXPORT_SYMBOL\t',
+        '0xb677ccc8\tfrom_kuid_munged\tvmlinux\tEXPORT_SYMBOL\t',
+        '0xc28e258a\tfrom_kgid_munged\tvmlinux\tEXPORT_SYMBOL\t',
+        '0xcded12ca\tmake_kgid\tvmlinux\tEXPORT_SYMBOL\t',
+    )
+
+    def userns_config(self, extra=(), omit=()):
+        return self.r4_config(
+            extra=('CONFIG_USER_NS=y',) + tuple(extra),
+            omit=('# CONFIG_USER_NS is not set',) + tuple(omit))
+
+    def userns_rows(self, rows=None):
+        return tuple(self.USERNS_ROWS if rows is None else rows)
+
+    def test_userns_valid_config_and_exports_pass(self):
+        self.run_verify(self.userns_config(), profile='ksun-susfs-r4-rc1-userns', append_rows=self.userns_rows())
+
+    def test_userns_rejects_missing_export_row(self):
+        rows = self.userns_rows(rows=self.USERNS_ROWS[1:])
+        with self.assertRaises(ValueError):
+            self.run_verify(self.userns_config(), profile='ksun-susfs-r4-rc1-userns', append_rows=rows)
+
+    def test_userns_rejects_changed_crc_provider_or_namespace(self):
+        variants = (
+            self.USERNS_ROWS[0].replace('0x174c41e4', '0x174c41e5'),
+            self.USERNS_ROWS[0].replace('\tvmlinux\t', '\tother\t'),
+            self.USERNS_ROWS[0] + 'ns',
+        )
+        for wrong in variants:
+            rows = (wrong,) + self.USERNS_ROWS[1:]
+            with self.subTest(wrong=wrong):
+                with self.assertRaises(ValueError):
+                    self.run_verify(self.userns_config(), profile='ksun-susfs-r4-rc1-userns', append_rows=self.userns_rows(rows=rows))
+
+    def test_userns_rejects_duplicate_or_additional_export(self):
+        for rows in (
+            self.USERNS_ROWS + (self.USERNS_ROWS[0],),
+            self.USERNS_ROWS + ('0xdeadbeef\textra\tvmlinux\tEXPORT_SYMBOL\t',),
+        ):
+            with self.subTest(rows=len(rows)):
+                with self.assertRaises(ValueError):
+                    self.run_verify(self.userns_config(), profile='ksun-susfs-r4-rc1-userns', append_rows=self.userns_rows(rows=rows))
+
+    def test_userns_rejects_altered_core_row(self):
+        with tempfile.TemporaryDirectory() as td:
+            image = Path(td) / 'Image'
+            image.write_bytes(synthetic_image(self.userns_config()))
+            symvers = symvers_file(td, self.verify_mod)
+            rows = ['0x00000001\talpha\tvmlinux\tEXPORT_SYMBOL\tcore'] + list(self.USERNS_ROWS)
+            symvers.write_text('\n'.join(rows) + '\n')
+            with self.assertRaises(ValueError):
+                self.verify_mod.verify(image, symvers, 'ksun-susfs-r4-rc1-userns', Path(td) / 'kernel.config')
+
+    def test_userns_rejects_r4_off_config(self):
+        with self.assertRaises(ValueError):
+            self.run_verify(self.r4_config(), profile='ksun-susfs-r4-rc1-userns', append_rows=self.userns_rows())
+
+    def test_userns_rejects_conflicting_disabled_user_ns(self):
+        config = self.userns_config() + '# CONFIG_USER_NS is not set\n'
+        with self.assertRaises(ValueError):
+            self.run_verify(config, profile='ksun-susfs-r4-rc1-userns', append_rows=self.userns_rows())
+
+    def test_r4_rejects_userns_config(self):
+        with self.assertRaises(ValueError):
+            self.run_verify(self.userns_config(), profile='ksun-susfs-r4-rc1', append_rows=self.userns_rows())
 
     def test_workflow_fragment_composition(self):
         text=(REPO/'.github/workflows/oos17-baseline.yml').read_text()
@@ -588,6 +740,12 @@ class WorkflowZipNamingTest(unittest.TestCase):
             if profile in names or (profile.startswith('ksun-susfs') and 'ksun-susfs*' in condition):
                 return suffix
         return None
+
+    def test_r4_workflow_zip_suffix(self):
+        self.assertEqual(self.zip_suffix('ksun-susfs-r4-rc1'), '_r4-rc1.zip')
+
+    def test_userns_workflow_zip_suffix(self):
+        self.assertEqual(self.zip_suffix('ksun-susfs-r4-rc1-userns'), '_r4-rc1-userns.zip')
 
     def test_each_profile_gets_its_own_zip_name(self):
         expected = {

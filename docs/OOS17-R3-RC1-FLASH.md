@@ -1,7 +1,12 @@
 # OnePlus 13 `.202 r3-rc1`：从 r2 测试和回退（Mac）
 
-本文对应已生成并完成 QEMU 验证的 r3-rc1 双包；以包内 `SHA256SUMS` 为准。
+本文对应 r3-rc1 的单独命名 tagfix1 维护构建；以包内 `SHA256SUMS` 为准。
 r2-rc1 保留作回退，其说明见 [r2 指南](OOS17-R2-RC1-FLASH.md)。
+
+> **tagfix1 说明：** 原 r3-rc1 在 Manager 中报告 `v0.0.1(33355)`；tagfix1 应报告
+> `v3.4.2(33355)`。功能配置仍使用 `ksun-susfs-r3-rc1`，这是单独命名的维护构建，
+> 没有新增功能声明。早期 rc1 示例文件名不能混用：本指南中的包名必须使用对应的
+> `r3-rc1-tagfix1` 文件以及新目录内的 `SHA256SUMS`。
 
 仅适用于**已解锁、正在运行 `CPH2653_17.0.1.202(EX01)` 的 OnePlus 13 GLO**。
 这是一个整合内核，不是三个增量包。AK3 ZIP 和独立 `boot.img` **二选一**；
@@ -32,7 +37,7 @@ r2-rc1 保留作回退，其说明见 [r2 指南](OOS17-R2-RC1-FLASH.md)。
 ## 测试：只选一种
 
 - **临时试启动（可选，优先尝试）：** 在 bootloader 中运行
-  `fastboot boot Liki4Kernel_OP13_A17_202_android15-6.6.118_KSUN_33355_SuSFS_v2.4.0_r3-rc1_boot.img`。
+  `fastboot boot Liki4Kernel_OP13_A17_202_android15-6.6.118_KSUN_33355_SuSFS_v2.4.0_r3-rc1-tagfix1_boot.img`。
   此机是否支持该命令未经验证。它**不安装**；如果报告不支持，或临时启动失败，
   不要继续自动刷写，回 bootloader 正常启动原来的 `.202` 槽即可。
 - **AK3 持久安装：** 在现有已 root 的 `.202` 系统中，把 r3 ZIP 提供给 Kernel
@@ -42,7 +47,7 @@ r2-rc1 保留作回退，其说明见 [r2 指南](OOS17-R2-RC1-FLASH.md)。
 
    ```sh
    adb exec-out 'su -c "cat /dev/block/by-name/boot_a"' > r3-readback.img
-   python3 check-r3-readback.py Liki4Kernel_OP13_A17_202_android15-6.6.118_KSUN_33355_SuSFS_v2.4.0_r3-rc1.zip r3-readback.img
+   python3 check-r3-readback.py Liki4Kernel_OP13_A17_202_android15-6.6.118_KSUN_33355_SuSFS_v2.4.0_r3-rc1-tagfix1.zip r3-readback.img
    ```
 
    必须看到 `Verified .202 r3-rc1 kernel payload.`。AK3 重打包后的**整分区**
@@ -50,7 +55,7 @@ r2-rc1 保留作回退，其说明见 [r2 指南](OOS17-R2-RC1-FLASH.md)。
    安装或读回失败时不要尝试启动新安装；若可能已写入，走下面的持久安装回退。
 - **独立 IMG 持久安装：** 进入 bootloader，重新执行 `fastboot getvar current-slot`。
   **仅在记录和当前结果都为 `a`** 时，可使用
-  `fastboot flash boot_a Liki4Kernel_OP13_A17_202_android15-6.6.118_KSUN_33355_SuSFS_v2.4.0_r3-rc1_boot.img`；
+  `fastboot flash boot_a Liki4Kernel_OP13_A17_202_android15-6.6.118_KSUN_33355_SuSFS_v2.4.0_r3-rc1-tagfix1_boot.img`；
   两者都为 `b` 则改为 `boot_b`。核对 fastboot 的写入成功结果后再
   `fastboot reboot`。失败不要尝试另一个槽。
 
@@ -59,14 +64,16 @@ r2-rc1 保留作回退，其说明见 [r2 指南](OOS17-R2-RC1-FLASH.md)。
 - 在 Mac 的 r3 目录运行：
 
    ```sh
-   adb shell -T 'su -c sh' < ./adb-baseline.sh > oos17-r3-rc1-report.txt
+   adb shell -T 'su -c sh' < ./adb-baseline.sh > oos17-r3-tagfix1-report.txt
    ```
 
    确认报告有 `uid=0`、`selinux=Enforcing` 和末尾 `OP13-BASELINE-DONE`。
-   将 `config_text_sha256` 与 `BUILD-SHA256SUMS` 中 `kernel.config` 的哈希比较；
-   r2 和 r3 的 `uname -r` 相同。反馈报告以及 Manager 3.4.2/33355、SUSFS 2.4.0、
-   root 授权隔离、Wi-Fi、移动数据、蓝牙和存储情况。只读报告**不能**证明 Android
-   应用权限、队列处理、包头改写或热点 NAT；请不要为采集而改防火墙或队列。
+   Android 采集只使用上面这一条命令。tagfix1 的 Manager 应报告 `v3.4.2(33355)`；
+   `kernel.config` 单独不能区分 rc1 与 tagfix1，因为二者 uname/config 相同。
+   将报告中的 `kernel_notes_sha256` 与 `BUILD-SHA256SUMS` 中 `kernel.notes`
+   的哈希比较。反馈报告以及 Manager 版本、SUSFS 2.4.0、root 授权隔离、Wi-Fi、
+   移动数据、蓝牙和存储情况。只读报告**不能**证明 Android 应用权限、队列处理、
+   包头改写或热点 NAT；请不要为采集而改防火墙或队列。
 - **仅临时启动过：** 回 bootloader，检查 `current-slot`；若已变更，只选回先前记录且
    未写入的 `.202` 槽（例如记录是 `a` 时 `fastboot set_active a`）。复查后正常重启。
    不需要为了退出临时测试而刷回任何镜像。

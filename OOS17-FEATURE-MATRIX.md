@@ -1,14 +1,160 @@
 # OnePlus 13 CPH2653 GLO: OxygenOS 17.0.1.202 feature matrix
 
-Scope: user-visible features in the A15/A16 project README and `.600`
-build profile, compared to the `.202` stock Image and the **published**
-[`ksun-susfs` r1](https://github.com/Liki4/OnePlus_KernelSU_SUSFS/releases/tag/oos17-17.0.1.202-r1).
-The `.202` **r2-rc1** hardware-test profile combines items 1-4; it is not
-the broad `features` profile. The published r1 remains the device-tested
-rollback. No r1 hardware result is attributed to r2-rc1. The remaining
-queue is not a promise to ship every patch.
+Scope: OnePlus 13 `CPH2653_17.0.1.202(EX01)` GLO, compared with the A15/A16
+feature set. The latest phone boot and read-only baseline are for local
+`r4-rc1-userns`; `r3-rc1-tagfix1` remains a separately tested rollback. The [published root-only r1](https://github.com/Liki4/OnePlus_KernelSU_SUSFS/releases/tag/oos17-17.0.1.202-r1)
+and the documented `r2-rc1` rollback are not the current feature baseline.
+The two local r4 candidates are **`r4-rc1-userns` (on)** and
+**`r4-rc1` (off)**. Of the 15 numbered items, each
+includes 1-10 and 12 (11 items). That count is about kernel inclusion, not
+Android client access, charging current or phone validation.
 
-**Latest device-test build: `r3-rc1` (phone test pending).** The cumulative
+Package checksums: [r4-rc1 (USER_NS off)](docs/OOS17-R4-RC1.SHA256SUMS) and
+[r4-rc1-userns (USER_NS on)](docs/OOS17-R4-USERNS.SHA256SUMS).
+
+## r4 USER_NS on: phone boot and runtime interfaces confirmed
+
+`ksun-susfs-r4-rc1-userns` uses the final r4 sources; its only effective
+config difference from the off build is `CONFIG_USER_NS=y`. The original
+off package and stricter verifier remain unchanged. The on Image is
+`313af56effa0b661ab5ce113dab79a2020f6f2ae8c0be36b0fc27228412ba998`,
+kernel notes `ba77c806d51270f3a4f8c103d69b858b57cf63aea0fcb86f631242623edaeea0`.
+
+- The complete 9,450 original exports are unchanged, plus exactly the six
+  measured UID/GID helper rows (9,456 total). The new profile checks each
+  added row including CRC and provider, then checks the original fingerprint.
+- In the same guest, an ordinary UID 1000 process on the off kernel got
+  `EINVAL` creating a user namespace. On the on kernel it created one and
+  mapped UID/GID 0 inside to 1000 outside, confirmed by ownership of an
+  actual file from both sides. The same mapping passed **inside Droidspaces
+  v7.2.0 with `--allow-sandboxing`**, alongside tmpfs, IPC and veth traffic.
+- On this Image all inherited r4 probes passed, 16 sampled stock modules
+  loaded, and the stock signer and selected structure layouts matched. Split
+  BTF was readable for one of those modules; semantic parity is not claimed.
+  These are QEMU results, not Android app, SELinux-policy or USB-current tests.
+
+**Phone baseline (.202, USER_NS on only).** [Complete report](oos17-r4-userns-report.txt), SHA-256 `985aee3344757f463651c80591752471b8e51a549b7b2ffb3523ab8c0a9682b0`. Kernel notes and running config digests match the on package; 40/40 sampled config entries match. UID 0, SELinux enforcing, NTSync registered (10:258) with a device node, and Baseband Guard active alongside SELinux. The SDP override was off: the V2 SDP entry remained 2250 mW (450 mA at 5 V), not a current measurement. PID/IPC/mount/net/UTS namespace handles were observable and mqueue registered. No container, Android Wine client, guard enforcement, Manager version, or radio/data behavior was tested by this report.
+
+See the [on/off test and rollback guide](docs/OOS17-R4-USERNS-TEST.md).
+The app's per-container opt-in is distinct from the kernel config. Switching
+the kernel itself requires booting another Image.
+
+## r4-rc1: same-Image results, phone test pending
+
+Image SHA-256: `3c1ff05dc622e58043c37646a726853f81d056c96319fa2faa73fa0ea1611f8c`.
+The verifier matched the stock GKI certificate; all 9,450 `Module.symvers`
+rows are byte-identical to tagfix1. Sixteen selected arm64 kernel structures
+retain their checked sizes and prior field offsets/widths. Sixteen sampled
+stock modules loaded in QEMU. The restored build kit used the pinned clang
+r510928 but `pahole` 1.30 rather than 1.25. These checks are not a guarantee
+for every vendor module; split-BTF parity remains an accepted limitation.
+The AK3 ZIP (`327c748b…`) and the 96 MiB standalone boot (`722bc4b4…`) contain
+this exact Image; repacking stock boot with the ZIP's arm64 `magiskboot` also
+preserved the payload. The phone report should identify r4 by kernel notes
+`cb1af14c1dbed49ffca3c0244365d734685b4a4b16128085cd3d55cbcb598f3f`.
+
+| Item | Measured on this r4 Image | Still to establish on `.202` |
+| --- | --- | --- |
+| Base and 1-7 | KSUN dispatch compiled with `v3.4.2` / `33355`; SUSFS returned `v2.4.0`. CAKE, PIE and FQ-PIE each counted eight packets when selected; tmpfs ACL/xattrs, TTL/HL receiver tests, IP-set rule hits and IPv6 NAT replies passed. | Manager label, normal root access, hardware and Android networking. Optional qdiscs are not defaults. |
+| 8 NTSync | Empty semaphore timed out; a blocked waiter woke on one release and consumed the token. The same guest on tagfix1 correctly reported the driver absent. | Intended Wine client can access and use `/dev/ntsync` under enforcing Android policy. No automatic chmod or relabel. |
+| 9 Baseband Guard | Under the same synthetic enforcing policy, a regular file was writable, but the test-domain write to a QEMU RAM disk changed from success on tagfix1 to `EPERM` and unchanged data on r4. Both SELinux and Guard were active on r4. | Normal phone radio/data, app policy and module coexistence. Do not test by writing a phone partition. |
+| 10 USB SDP 900 mA | Without a boot argument the synthetic charger DT kept 500 mA (V1) and 2500 mW (V2). Only explicit `oplus_sdp_900ma=1` changed these to 900 mA / 4500 mW; adjacent power modes stayed unchanged on both V2 nodes. | Negotiated current on a suitable port and cable. Reconnecting does not enable the override. |
+| 12 Droidspaces | The pinned v7.2.0 backend booted an arm64 container with its own PID 1 and distinct mount/IPC/network namespaces. It wrote tmpfs, exchanged SysV and POSIX messages, and pinged the VM host over a manually connected veth pair. `USER_NS` was off. | Android app, chosen rootfs and actual network mode. No Internet, automatic NAT, systemd or optional user sandbox claim from this probe. |
+
+Local evidence: `artifacts/build-scratch/r4-rc1/final-gate.log` and
+`gates-final/` under the same build-scratch directory. To reproduce the new
+checks use [NTSync](experimental/oos17-6.6.118/qemu/ntsync-run.sh),
+[the runtime runner](experimental/oos17-6.6.118/qemu/r4-runtime.sh) and
+[the layout check](experimental/oos17-6.6.118/check-r4-layout.py).
+The [phone test guide](docs/OOS17-R4-RC1-FLASH.md) uses one read-only ADB
+shell script; the previous phone-tested tagfix1 remains the rollback.
+
+## Earlier phone baseline: tagfix1
+
+Of the 15 numbered parity items, 1-7 are built into tagfix1; 8-15 are not
+fully supported. Rows 0a-0c are baseline capabilities outside that count.
+Built-in, selected by Android, and functionally tested are different claims.
+
+| Item | Capability | In tagfix1 | Evidence / remaining gap |
+| --- | --- | --- | --- |
+| 0a | KSUN v3.4.2 (33355) + SUSFS v2.4.0 | Included | Manager label, UID 0 and enforcing SELinux on tagfix1; SUSFS version queried in tagfix1 QEMU. Root isolation was reported on r1, not retested here. |
+| 0b | Stock BBR, FQ and FQ-CoDel | Built in | BBR available; live defaults remained CUBIC and `pfifo_fast`. |
+| 0c | Unicode normalization | Stock implementation | A16 bypass deliberately omitted; it disagreed with the stock cursor/length contract. |
+| 1-3 | CAKE, PIE, FQ-PIE | Built in, optional | r3-rc1 packet counters advanced for each; tagfix1 has the same config. No phone traffic or performance claim. |
+| 4 | tmpfs xattrs and POSIX ACLs | Built in | Inheritance and access checked in r3-rc1 QEMU, not an Android app permission test. |
+| 5 | IPv4 TTL / IPv6 hop-limit rewrite | Built in | Both targets registered on tagfix1; receiver-side rewriting tested in r3-rc1 QEMU. |
+| 6 | Legacy IP sets / xt_set | Built in | Initial table 256; 16 types and dual-stack `hash:ip` rule hits in r3-rc1 QEMU. No phone rule changes. |
+| 7 | Legacy IPv6 NAT / MASQUERADE | Built in | Legacy `nat` table registered on tagfix1; translation and replies tested in r3-rc1 QEMU, not Android tethering. |
+| 8 | NTSync | No | No driver registration in tagfix1 QEMU and no device node observed on the phone. Tested separately on r4. |
+| 9 | Baseband Guard | No | Not in the tagfix1 LSM list; see r4 differential test above. |
+| 10 | USB SDP 900 mA override | No | No tagfix1 override or measured 900 mA negotiation. |
+| 11 | HMBIRD / Fengchi SCX | Vendor path only | Module present, DT selects `HMBIRD_OGKI`; the live state nodes were unavailable. No proof of active SCX or A16 port. |
+| 12 | Droidspaces | Prerequisites only | UTS/net namespaces present; user/PID namespaces, SysV IPC and POSIX mqueues off. No container validation. |
+| 13 | BBRv3 | Current port excluded | Changes stock TCP structure layouts; not the supported stock BBR. |
+| 14 | ThinLTO / MLGO / Oryon-1 tuning | Not adopted | Keep r37 clang r510928 and `LTO_NONE`; no comparable performance/thermal validation. |
+| 15 | General optimization patches | Not adopted | No blanket A16 patch import or measured performance claim. |
+
+## Decided scope for r4 and r5
+
+The `.202` roadmap aims for A16 user-visible capabilities, not identical patches or compiler switches. These are version assignments, not claims of phone validation.
+
+| Items | Version and acceptance |
+| --- | --- |
+| 8 NTSync, 9 Baseband Guard, 10 USB SDP 900 mA, 12 Droidspaces | **r4**, cumulative on tagfix1. Check Wine/client access under enforcing SELinux, guard protection on disposable devices, boot-time opt-in SDP (off by default; no automatic activation), and a running container. |
+| 11 HMBIRD / Fengchi SCX | **r5**. Identify the active vendor scheduling path before making a change. Mere module presence is not acceptance. |
+| 13 BBRv3 | **r5**. Preserve stock module compatibility and verify actual TCP traffic. Changes to TCP structure layout are not just debug metadata. |
+| 14 Compiler/CPU tuning, 15 general optimization patches | **Evaluate for r5**. Include individual changes only for a reproducible gain without unacceptable compatibility, power or thermal regressions. |
+
+**Why the original `r4-rc1` profile leaves `USER_NS` off.** The diagnostic Image
+`28844d613ba85c57c572685ba5e74fb3a57b450de98659afd6f883d2cdd005ae` booted
+Droidspaces v7.2.0 in QEMU: container PID 1 had separate PID/mount/IPC/network
+namespaces, wrote to tmpfs, exchanged SysV and POSIX messages and pinged its
+VM host over a veth pair. That kernel is **not a phone package**. Its export
+table retained all 9,450 stock rows but added six UID/GID helpers required by
+modules compiled with `USER_NS`. The original off profile does not relax the stock
+export check: it omits optional Droidspaces **Allow Sandboxing**, not PID
+or IPC namespaces. This diagnostic does not validate the final Image.
+
+**Accepted limitation, not a release or feature gate:** Tagfix1 has
+`CONFIG_MODULE_ALLOW_BTF_MISMATCH=y`; the project does not require stock
+split-module BTF parity. This tolerates metadata mismatch, not arbitrary
+module ABI changes; consumers of module type information may be affected.
+All 16 sampled stock modules loaded
+on original r3-rc1, but its only two readable split-BTF entries (`libarc4` and
+`virtio_pci_legacy_dev`) resolved incorrect names. Tagfix1 has byte-identical base
+BTF (SHA-256 `8ec7036015dea0673f1e94af9cfefa334628fcb3eb17be9acbd0631547997dfb`);
+the label fix does not repair this incompatibility. The 16-module exposure count
+was measured on original rc1, not on the tagfix1 phone.
+
+**Pre-r4 NTSync reference.** The [paired QEMU probe](experimental/oos17-6.6.118/qemu/ntsync-run.sh)
+boots both Images with the same guest and no network. Tagfix1 (`c48f7fd7`) had no
+registration. On the separate `features-guard` Image (`170a9d2e`), waiting on an
+empty semaphore timed out; a child then blocked in `WAIT_ANY`, one release woke
+it at index 0, and the final count/max was 0/1. Using tagfix1 as the candidate
+correctly fails the check. The guest uses a private mode-0600 node as root; this
+is not Wine or Android application access. The r4 kernel retains Android's
+device-node policy; the target client still needs testing on the phone.
+
+To reproduce, set `ACK_SRC` to r37, `ACK_OUT` to a prepared output with
+`usr/gen_init_cpio` and the backport's installed `usr/include/linux/ntsync.h`,
+and `CLANG`/`QEMU` to the arm64-capable tool binaries. Run:
+
+```sh
+bash experimental/oos17-6.6.118/qemu/ntsync-run.sh "$TAGFIX1_IMAGE" "$GUARD_IMAGE" new-ntsync-evidence
+```
+
+## Build history
+
+**Earlier phone-tested build: `r3-rc1-tagfix1` (Manager label fix confirmed on hardware).**
+On `CPH2653_17.0.1.202(EX01)`, the running `kernel_notes_sha256` matched the
+maintenance build (`11ee5f36691e5475c16e6bb94f7ae707d1bad4caf6f670a045a2bc13740e4296`).
+The config hash and all 33 sampled options matched; the shell reported UID 0
+and enforcing SELinux. The tester separately confirmed that Manager now shows
+`v3.4.2(33355)`. This confirms the version-label fix, not module BTF compatibility.
+[Phone report](oos17-r3-tagfix1-report.txt), SHA-256
+`a61fa37d18c25a9adbcc7c7e7ea3c8cf12d310fe77acf7875bd328ce80a0804b`.
+
+**Original build: `r3-rc1` (original rc1 boot reported).** The cumulative
 Image `c83b9873323561bbd8d0c528b12d91be647df2ff621abdcc9f0d5cb1c8a8cad4`
 combines the r2 root/qdisc/tmpfs feature set with items 5-7 on the same
 kernel. Its embedded config SHA-256 is
@@ -20,8 +166,7 @@ four stock modules loaded unforced, SUSFS v2.4.0/GKI with SUS_PATH and
 PRIORITY_UID_FILTER, the three qdisc counters, tmpfs two-UID ACL semantics,
 TTL/HL receiver values, IP sets `hash:ip` rule hits and IPv6 masquerade
 translation. AK3 and standalone boot image contain this same Image; the
-arm64 `magiskboot` repack reproduced it exactly. **Not yet booted on the
-phone** — r2-rc1 remains the device-tested rollback. See the
+arm64 `magiskboot` repack reproduced it exactly. **Original r3-rc1 phone report:** On CPH2653_17.0.1.202(EX01), the running config digest matched the r3 config and all 33 sampled options matched. The shell had uid 0 with SELinux Enforcing; IPv4 TTL and IPv6 HL rewrite targets and the legacy IPv6 nat table were registered. TCP and qdisc defaults remained cubic and pfifo_fast. The tester saw Manager report v0.0.1(33355) on this build. This does not test packet rewriting, tethering, or the tagfix1 rebuild on hardware. Report: oos17-r3-report.txt, SHA-256 4eb5df8f83515c9eb2657ac7b5ba5ac6e5449d5158b4cc0368ef61ac5d058c88. r2-rc1 remains the documented rollback. See the
 [r3 flash and rollback guide](docs/OOS17-R3-RC1-FLASH.md).
 
 **Common test of items 1-7 (QEMU only, no KernelSU/SUSFS):** A separate
@@ -88,27 +233,6 @@ NTSync, unlike those features, uses an upstream backport. The `.202`
 experiment already pins WildKernels/kernel_patches at `70c394f1` and
 [checks the input hashes](experimental/oos17-6.6.118/patches.sha256).
 
-| Order | Capability | In published r1 | Phone or single-feature evidence / next action (see shared QEMU run above for items 1-7) |
-| --- | --- | --- | --- |
-| 0a | KernelSU-Next 3.4.2 (33355), SUSFS 2.4.0, root isolation | Yes, device-tested | Tester also reports enforcing SELinux, working Wi-Fi, mobile data, Bluetooth and storage. Not a guarantee about every app's root detection. |
-| 0b | Stock BBR, FQ and FQ-CoDel | Built in; BBR available, live default CUBIC | On the r1 phone, available TCP algorithms were `reno bbr cubic`; FQ and FQ-CoDel were not attached in this snapshot. Preserve vendor queue choices. |
-| 0c | Unicode normalization vs. A16 Unicode bypass patch | Stock normalization yes; bypass patch deliberately omitted | Stock length/cursor agreed for the tested zero-width-space input. The proposed patch made them disagree; do not port it. |
-| 1 | CAKE | No | Included as an optional queue in r2-rc1, not selected by default. The original CAKE-only rc1 is not the phone test package. |
-| 2 | PIE | No | Included as an optional queue in r2-rc1. The PIE-only control (`cc53931`) delivered 8 packets and `packets_in` advanced by 8; r1 rejected the attach. |
-| 3 | FQ-PIE (requires PIE) | No | Included alongside PIE in r2-rc1. The prior FQ-PIE candidate advanced its enqueue and flow-activation counters; the PIE-only control rejected `fq_pie`. |
-| 4 | tmpfs xattrs and POSIX ACLs | Basic tmpfs yes; these extensions no | Both options are included in r2-rc1. The earlier tmpfs-only candidate demonstrated inheritance and two-UID access in QEMU, not Android policy. |
-| 5 | IPv4 TTL / IPv6 hop-limit | Match yes; rewrite targets no (also absent in r2-rc1) | Separate `ksun-susfs-r2-ttl-hl` candidate passed IPv4/IPv6 receiver checks with and without a rule. Local AK3 + boot; no phone or forwarding test. |
-| 6 | Legacy IP sets (ipset/xt_set) | No (also absent in r2-rc1) | Separate `ksun-susfs-r2-ipset` candidate: all 16 types created/destroyed; `hash:ip` membership controlled actual IPv4/IPv6 UDP rule hits. QEMU only. |
-| 7 | Legacy IPv6 NAT and masquerade | Generic NAT yes; `ip6tables` NAT no (also absent in r2-rc1) | Separate `ksun-susfs-r2-nat6` candidate: receiver observed translated IPv6 source; UDP reply reached original sender. QEMU only, not Android tethering. |
-| 8 (next) | NTSync (Wine/compatibility runtimes) | No | Upstream backport + config. Non-root `features-guard` QEMU created/read a semaphore. Check wait/wake and access from the intended Android client under enforcing SELinux. |
-| 9 | Baseband Guard | No | In `features-guard` the LSM registered beside SELinux; enforcement is not established. Test policy against disposable virtual devices, not phone partitions. |
-| 10 | USB SDP 900 mA override | No project override | Experimental opt-in switch verified **off** by default. Actual USB port/current negotiation needs suitable hardware before promotion. |
-| 11 | HMBIRD / Fengchi SCX scheduling | Vendor module present; live DT selects `HMBIRD_OGKI`; active scheduling unverified | The stock module's OGKI init branch calls `hmbird_minidump_init`, not the GKI branch's `scx_init`. The three probed state nodes were unavailable. Preserve vendor behavior; do not port A16 or force GKI on this evidence. |
-| 12 | Droidspaces container support | Partial prerequisites only | UTS/net namespaces present; user/PID namespaces, SysV IPC and POSIX mqueues disabled. Test a real container and vendor ABI before claiming support. |
-| 13 | BBRv3 (distinct from stock BBR) | No | Diagnostic backport changes TCP data layouts (`rate_sample` 72 to 88 bytes). Current port excluded; revisit only with a stock-layout-compatible approach. |
-| 14 | ThinLTO / project MLGO flags / Oryon-1 tuning | A16 tuning profile not adopted | Keep r37 clang r510928 and `LTO_NONE`; require performance, thermal, battery and compatibility comparisons before changing the compiler profile. |
-| 15 | General optimization patches | A16 patch set not integrated | Memory/string ops, scheduler/wakeup, filesystem writeback and network tweaks are separate hypotheses. Benchmark individually; no blanket performance claim. |
-
 **Outside the active queue:** classic KernelSU is an A15/A16 alternative,
 not the selected `.202` root implementation. The A16 module overlay /
 blacklist, extra ADB/JDWP and config-display patches are not part of `.202`
@@ -124,7 +248,7 @@ or cellular, or that latency or throughput improved.
 **Read-only device check** (run from the repository root in a host shell):
 
 ```sh
-adb shell -T 'su -c sh' < experimental/oos17-6.6.118/adb-baseline.sh > oos17-r1-report.txt
+adb shell -T 'su -c sh' < experimental/oos17-6.6.118/adb-baseline.sh > "$(mktemp ./oos17-r3-tagfix1-retest.XXXXXX)"
 ```
 
 Without root, substitute `adb shell -T sh`; some reads may be unavailable.
@@ -239,13 +363,13 @@ modules loaded and SUSFS v2.4.0/GKI passed on the candidate. The AK3,
 standalone boot image and arm64 `magiskboot` repack contain the tested Image
 `6fc477c9d86541dfeeb8fe44d7da60555741db408b606d2538570b3f35377134`.
 No real-device, Android tethering, carrier, or other NAT-mode test; no
-flashing or publication. Items 5, 6 and 7 are sibling candidates, not a
-cumulative upgrade to r2-rc1.
+flashing or publication. These three historical packages were sibling experiments;
+their features were later combined in r3.
 
 **Sources:** [A16 .600 target](configs/a16/OP13-6.6.118.json),
 [experimental feature config](experimental/oos17-6.6.118/features.fragment),
 [stock/candidate evidence and PIE run](OOS17-COMPATIBILITY.md),
 [pinned root config](experimental/oos17-6.6.118/ksun-susfs.fragment).
 CAKE results are on the independent local branch `oos17-202-cake-candidate`
-at `0f3c798`. Only the named `ksun-susfs-r2-rc1` profile combines items
-1-4 for this phone test; do not stack the individual candidate packages.
+at `0f3c798`. The r2-rc1 profile combines items 1-4; r3-rc1 and tagfix1
+combine 1-7. Do not stack the historical single-feature packages.

@@ -6,7 +6,7 @@ on:
       profile:
         type: choice
         description: Build stock-like baseline or apply the pinned .202 feature patches
-        options: [baseline, features, features-guard, features-bbr3, ksun-susfs, ksun-susfs-pie, ksun-susfs-fq-pie, ksun-susfs-tmpfs, ksun-susfs-r2-rc1, ksun-susfs-r2-ttl-hl, ksun-susfs-r2-ipset, ksun-susfs-r2-nat6, ksun-susfs-r3-rc1]
+        options: [baseline, features, features-guard, features-bbr3, ksun-susfs, ksun-susfs-pie, ksun-susfs-fq-pie, ksun-susfs-tmpfs, ksun-susfs-r2-rc1, ksun-susfs-r2-ttl-hl, ksun-susfs-r2-ipset, ksun-susfs-r2-nat6, ksun-susfs-r3-rc1, ksun-susfs-r4-rc1, ksun-susfs-r4-rc1-userns]
         default: baseline
         required: true
 
@@ -48,6 +48,10 @@ jobs:
         if: startsWith(inputs.profile, 'ksun-susfs')
         run: bash "$GITHUB_WORKSPACE/$TARGET/apply-ksun-susfs.sh" "$RUNNER_TEMP/ack/common"
 
+      - name: Apply r4 NTSync, SDP, Droidspaces and Baseband Guard patches
+        if: inputs.profile == 'ksun-susfs-r4-rc1' || inputs.profile == 'ksun-susfs-r4-rc1-userns'
+        run: bash "$GITHUB_WORKSPACE/$TARGET/apply-r4.sh" "$RUNNER_TEMP/ack/common"
+
       - name: Apply checksummed .202 feature patches
         if: ${{ inputs.profile != 'baseline' && !startsWith(inputs.profile, 'ksun-susfs') }}
         run: bash "$GITHUB_WORKSPACE/$TARGET/apply-features.sh" "$RUNNER_TEMP/ack/common" "$PROFILE"
@@ -63,7 +67,7 @@ jobs:
           if [[ "$PROFILE" == ksun-susfs* ]]; then
             cat "$target/ksun-susfs.fragment" >> common/op13-r37.fragment
             r2_base=false
-            if [[ "$PROFILE" == ksun-susfs-r2-rc1 || "$PROFILE" == ksun-susfs-r2-ttl-hl || "$PROFILE" == ksun-susfs-r2-ipset || "$PROFILE" == ksun-susfs-r2-nat6 || "$PROFILE" == ksun-susfs-r3-rc1 ]]; then
+            if [[ "$PROFILE" == ksun-susfs-r2-rc1 || "$PROFILE" == ksun-susfs-r2-ttl-hl || "$PROFILE" == ksun-susfs-r2-ipset || "$PROFILE" == ksun-susfs-r2-nat6 || "$PROFILE" == ksun-susfs-r3-rc1 || "$PROFILE" == ksun-susfs-r4-rc1 || "$PROFILE" == ksun-susfs-r4-rc1-userns ]]; then
               r2_base=true
             fi
             if [[ "$PROFILE" == ksun-susfs-pie || "$PROFILE" == ksun-susfs-fq-pie || $r2_base == true ]]; then
@@ -78,14 +82,20 @@ jobs:
             if [[ $r2_base == true ]]; then
               cat "$target/cake.fragment" >> common/op13-r37.fragment
             fi
-            if [[ "$PROFILE" == ksun-susfs-r2-ttl-hl || "$PROFILE" == ksun-susfs-r3-rc1 ]]; then
+            if [[ "$PROFILE" == ksun-susfs-r2-ttl-hl || "$PROFILE" == ksun-susfs-r3-rc1 || "$PROFILE" == ksun-susfs-r4-rc1 || "$PROFILE" == ksun-susfs-r4-rc1-userns ]]; then
               cat "$target/ttl-hl.fragment" >> common/op13-r37.fragment
             fi
-            if [[ "$PROFILE" == ksun-susfs-r2-ipset || "$PROFILE" == ksun-susfs-r3-rc1 ]]; then
+            if [[ "$PROFILE" == ksun-susfs-r2-ipset || "$PROFILE" == ksun-susfs-r3-rc1 || "$PROFILE" == ksun-susfs-r4-rc1 || "$PROFILE" == ksun-susfs-r4-rc1-userns ]]; then
               cat "$target/ipset.fragment" >> common/op13-r37.fragment
             fi
-            if [[ "$PROFILE" == ksun-susfs-r2-nat6 || "$PROFILE" == ksun-susfs-r3-rc1 ]]; then
+            if [[ "$PROFILE" == ksun-susfs-r2-nat6 || "$PROFILE" == ksun-susfs-r3-rc1 || "$PROFILE" == ksun-susfs-r4-rc1 || "$PROFILE" == ksun-susfs-r4-rc1-userns ]]; then
               cat "$target/nat6.fragment" >> common/op13-r37.fragment
+            fi
+            if [[ "$PROFILE" == ksun-susfs-r4-rc1-userns ]]; then
+              sed '/^# CONFIG_USER_NS is not set$/d' "$target/r4.fragment" >> common/op13-r37.fragment
+              cat "$target/r4-userns.fragment" "$target/guard.fragment" >> common/op13-r37.fragment
+            elif [[ "$PROFILE" == ksun-susfs-r4-rc1 ]]; then
+              cat "$target/r4.fragment" "$target/guard.fragment" >> common/op13-r37.fragment
             fi
             printf '%s\n' 'CONFIG_LOCALVERSION="-Liki4Kernel-4k"' >> common/op13-r37.fragment
           elif [[ "$PROFILE" != baseline ]]; then
@@ -130,6 +140,10 @@ jobs:
               zip_name=${zip_name%.zip}_r2-NAT6_rc1.zip
             elif [[ "$PROFILE" == ksun-susfs-r3-rc1 ]]; then
               zip_name=${zip_name%.zip}_r3-rc1.zip
+            elif [[ "$PROFILE" == ksun-susfs-r4-rc1 ]]; then
+              zip_name=${zip_name%.zip}_r4-rc1.zip
+            elif [[ "$PROFILE" == ksun-susfs-r4-rc1-userns ]]; then
+              zip_name=${zip_name%.zip}_r4-rc1-userns.zip
             fi
             bash "$GITHUB_WORKSPACE/$TARGET/pack-ak3.sh" Image "$zip_name" "$PROFILE"
             sha256sum "$zip_name" >> SHA256SUMS

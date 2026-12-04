@@ -18,15 +18,18 @@ The normal A15/A16 release matrix covers the five targets above. The OP13 GLO
 17.0.0.102 and 17.0.1.202 stock kernels share the same GKI pin.
 The separate OOS 17 workflow offers experimental `baseline`, `features`,
 `features-guard`, `ksun-susfs`, `ksun-susfs-pie`, `ksun-susfs-fq-pie`,
-`ksun-susfs-tmpfs`, `ksun-susfs-r2-rc1`, `ksun-susfs-r2-ttl-hl`,
+`ksun-susfs-tmpfs`, `ksun-susfs-r2-rc1`, `ksun-susfs-r3-rc1`, `ksun-susfs-r4-rc1`, `ksun-susfs-r4-rc1-userns`, `ksun-susfs-r2-ttl-hl`,
 `ksun-susfs-r2-ipset`, `ksun-susfs-r2-nat6`, and an isolated `features-bbr3` diagnostic profile.
 The `.202` [root-only r1 prerelease](https://github.com/Liki4/OnePlus_KernelSU_SUSFS/releases/tag/oos17-17.0.1.202-r1)
-is separate from the A15/A16 release matrix. The `.202` **r2-rc1** device-test
-candidate combines optional CAKE, PIE and FQ-PIE with tmpfs xattrs/POSIX ACLs
-without replacing default queues. See the [flash and rollback guide](docs/OOS17-R2-RC1-FLASH.md)
-and the [ordered .202 feature matrix](OOS17-FEATURE-MATRIX.md)
-for r1 support, r2 phone evidence and the separate TTL/HL, IP sets and IPv6 NAT candidates. See
-[OOS 17 compatibility](OOS17-COMPATIBILITY.md) for detailed checks.
+is separate from the A15/A16 release matrix. The local `.202 r3-rc1-tagfix1`
+phone build combines the three optional qdiscs, tmpfs xattrs/ACLs, TTL/HL
+rewrite, IP sets and IPv6 NAT. See the [current feature matrix](OOS17-FEATURE-MATRIX.md)
+for device versus QEMU evidence, the NTSync experiment and the stock-module BTF
+limitation, or the [r3 test/rollback guide](docs/OOS17-R3-RC1-FLASH.md) for the local package.
+The separate [r4 device-test guide](docs/OOS17-R4-RC1-FLASH.md) covers NTSync,
+Baseband Guard, default-off SDP charging and Droidspaces. The USER_NS-enabled r4 has a matching phone baseline; tagfix1 remains a tested rollback.
+For the USER_NS-enabled r4 sibling and how to return to the off build,
+see the [USER_NS on/off guide](docs/OOS17-R4-USERNS-TEST.md).
 
 ## Pinning policy
 

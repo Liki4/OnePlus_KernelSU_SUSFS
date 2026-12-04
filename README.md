@@ -32,7 +32,7 @@ For the USER_NS-enabled r4 sibling and how to return to the off build,
 see the [USER_NS on/off guide](docs/OOS17-R4-USERNS-TEST.md).
 The local [`.202` r5 candidate guide](docs/OOS17-R5-RC1-TEST.md) covers r4 USER_NS
 plus a default-off OGKI HMBIRD provider, opt-in BBRv3 and the MLGO trial.
-The combined Image passed the guest gates. See the [package checksums](docs/OOS17-R5-RC1.SHA256SUMS) and [build pressure report](docs/OOS17-R5-BUILD-PRESSURE.md); phone selection is unconfirmed.
+The [r5 phone report](oos17-r5-report.txt) matches the [package checksums](docs/OOS17-R5-RC1.SHA256SUMS): Android booted, BBRv3 was available with CUBIC still default, and the OGKI scheduler control was off at collection. See the [feature matrix](OOS17-FEATURE-MATRIX.md) for the distinction between device observations and guest tests, and the [build pressure report](docs/OOS17-R5-BUILD-PRESSURE.md) for host measurements.
 
 ## Pinning policy
 

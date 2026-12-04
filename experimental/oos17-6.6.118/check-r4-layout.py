@@ -11,7 +11,7 @@ HEADER = struct.Struct("<HBB5I")
 MAGIC = struct.pack("<HBBII", 0xeb9f, 1, 0, HEADER.size, 0)
 
 
-def layouts(path):
+def layouts(path, names=STRUCTS, nested=()):
     image = path.read_bytes()
     if image.count(MAGIC) != 1:
         raise ValueError(f"{path}: expected a single base BTF header")
@@ -53,7 +53,7 @@ def layouts(path):
             return nr * bits(elem)
         raise ValueError(f"unsupported member kind {kind}")
 
-    def members(rec, stem=0):
+    def members(rec, stem=0, prefix=""):
         _, _, _, count, flag, data = rec
         result = {}
         for i in range(count):
@@ -61,21 +61,24 @@ def layouts(path):
             width = loc >> 24 if flag else 0
             offset = stem + ((loc & 0xffffff) if flag else loc)
             if name:
-                result[text(name)] = (offset, width or bits(tid))
+                key = prefix + text(name)
+                result[key] = (offset, width or bits(tid))
+                if key in nested and records[tid][1] in (4, 5):
+                    result.update(members(records[tid], offset, key + "."))
             elif records[tid][1] in (4, 5):
-                result.update(members(records[tid], offset))
+                result.update(members(records[tid], offset, prefix))
         return result
 
     out = {}
     for rec in records[1:]:
-        if rec[1] == 4 and text(rec[0]) in STRUCTS:
+        if rec[1] in (4, 5) and text(rec[0]) in names:
             name = text(rec[0])
             layout = rec[2], members(rec)
             if name in out and out[name] != layout:
                 raise ValueError(f"ambiguous definition: {name}")
             out[name] = layout
-    if set(out) != set(STRUCTS):
-        raise ValueError(f"missing compiled types: {set(STRUCTS)-set(out)}")
+    if set(out) != set(names):
+        raise ValueError(f"missing compiled types: {set(names)-set(out)}")
     return out
 
 

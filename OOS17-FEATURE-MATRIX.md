@@ -1,8 +1,9 @@
 # OnePlus 13 CPH2653 GLO: OxygenOS 17.0.1.202 feature matrix
 
 Scope: OnePlus 13 `CPH2653_17.0.1.202(EX01)` GLO, compared with the A15/A16
-feature set. The latest phone boot and read-only baseline are for local
-`r4-rc1-userns`; `r3-rc1-tagfix1` remains a separately tested rollback. The [published root-only r1](https://github.com/Liki4/OnePlus_KernelSU_SUSFS/releases/tag/oos17-17.0.1.202-r1)
+feature set. The latest fingerprint-matched phone boot is local `r5-rc1`.
+`r4-rc1-userns` is its previously tested rollback and historical control.
+The [published root-only r1](https://github.com/Liki4/OnePlus_KernelSU_SUSFS/releases/tag/oos17-17.0.1.202-r1)
 and the documented `r2-rc1` rollback are not the current feature baseline.
 The two local r4 candidates are **`r4-rc1-userns` (on)** and
 **`r4-rc1` (off)**. Of the 15 numbered items, each
@@ -11,6 +12,34 @@ Android client access, charging current or phone validation.
 
 Package checksums: [r4-rc1 (USER_NS off)](docs/OOS17-R4-RC1.SHA256SUMS) and
 [r4-rc1-userns (USER_NS on)](docs/OOS17-R4-USERNS.SHA256SUMS).
+
+**Local device-test candidate: `r5-rc1`**, cumulative on **r4 USER_NS on**.
+The combined Image (`3dc3a9181c23aa6c1d93f72da69c46fe19079c175e145ab52f75b0d4c6252cbe`)
+passed the r4 guest suite, the HMBIRD dispatch/disable and wrong-DT controls,
+and a 16 MiB loss-injected loopback transfer switching from CUBIC to BBRv3.
+It retains all 9,456 r4-on export rows; 16 sampled stock modules loaded, not a
+test of every vendor module or of split-BTF parity. Both install formats were
+repacked byte-identically from that Image, not from a second kernel build.
+See the [checksums](docs/OOS17-R5-RC1.SHA256SUMS) and the
+[temporary-boot and rollback guide](docs/OOS17-R5-RC1-TEST.md).
+
+## r5-rc1: phone boot confirmed; feature observations
+
+The [r5 phone report](oos17-r5-report.txt) (SHA-256
+`79ca6e82e4206dc04cfd9b977644aeb8f4d20581b6ab255d9ab8192c9090cb0b`)
+contains both completion markers. Its kernel notes and running config hashes
+match the r5 package, including all 41 sampled config values. The [earlier
+r4-on report](oos17-r4-userns-report.txt) matches its own package and reports
+the same model, build and incremental. It was **not** collected back-to-back
+with r5 and lacks the r5 extension. Compare shared fields, not timing or power.
+
+| Items | What the r5 phone actually reported | What it did not test |
+| --- | --- | --- |
+| Base, 1-7 | UID 0, SELinux enforcing; KSUN/SUSFS configured, optional qdiscs and tmpfs ACL/xattrs compiled, default qdisc `pfifo_fast`; TTL/HL matches/targets and IPv6 NAT table registered. | Manager behavior, Android workload throughput, packet rewriting or NAT traffic. |
+| 8-10, 12 | `/dev/ntsync` present (10:258); Baseband Guard in active LSMs; SDP override off, DT entry 2250 mW (not measured charging current); namespace handles and mqueue visible, `USER_NS=y`. | Wine access, guard enforcement on hardware, 900 mA charging or a running Android-hosted container. |
+| 11 HMBIRD | Both DT views read `HMBIRD_OGKI`; WALT and BSP scheduler modules were `live`. The HMBIRD control read `0` (r4: `unavailable`); the collector's reader reported class flag `0`. The other two state paths were missing. | Dispatch on a phone workload: the provider was present but the control was off at sampling. A missing log marker is not an initialization failure. |
+| 13 BBRv3 | Available TCP algorithms changed from `reno bbr cubic` on r4 to `reno bbr bbr3 cubic`; default still `cubic`. | No per-socket selection or traffic probe in this phone capture. Those passed in QEMU. |
+| 14 Compiler trial | The phone booted the identified MLGO build. Thermal severity was `0` and battery temperature was 37.0 C at collection. | No matched performance, thermal or battery comparison. #15 remains excluded. |
 
 ## r4 USER_NS on: phone boot and runtime interfaces confirmed
 
@@ -101,9 +130,10 @@ The `.202` roadmap aims for A16 user-visible capabilities, not identical patches
 | Items | Version and acceptance |
 | --- | --- |
 | 8 NTSync, 9 Baseband Guard, 10 USB SDP 900 mA, 12 Droidspaces | **r4**, cumulative on tagfix1. Check Wine/client access under enforcing SELinux, guard protection on disposable devices, boot-time opt-in SDP (off by default; no automatic activation), and a running container. |
-| 11 HMBIRD / Fengchi SCX | **r5**. Identify the active vendor scheduling path before making a change. Mere module presence is not acceptance. |
-| 13 BBRv3 | **r5**. Preserve stock module compatibility and verify actual TCP traffic. Changes to TCP structure layout are not just debug metadata. |
-| 14 Compiler/CPU tuning, 15 general optimization patches | **Evaluate for r5**. Include individual changes only for a reproducible gain without unacceptable compatibility, power or thermal regressions. |
+| 11 HMBIRD / Fengchi SCX | **r5: built-in, opt-in OGKI HMBIRD provider.** No DTBO or vendor module replacement. Combined QEMU Image: ordinary task dispatched under exact OGKI and returned to normal after disable; wrong-prefix DT exposed no control or policy. Phone: exact OGKI, control present and off, reader outside HMBIRD at collection. Physical task dispatch has not been observed. |
+| 13 BBRv3 | **r5: separate opt-in `bbr3`**, not stock `bbr` renamed. Keep `cubic` the default and stock `bbr` available. Require the exact r4-on exports (all stock rows plus six) and unchanged module-visible layouts; exercise `bbr3` on a socket carrying traffic. Availability alone does not test that behavior. |
+| 14 Compiler tuning | **r5: single-variable MLGO trial** (`-mllvm -regalloc-enable-advisor=release`) on pinned clang r510928 at `-O2`, `CONFIG_LTO_NONE=y`. This compiler does not accept `oryon-1`. No CPU-target change or ThinLTO; compare matched workloads and thermals before attributing a benefit. |
+| 15 General optimization patches | **Excluded from r5 by user decision.** No blanket general optimization patch or A16 bundle. |
 
 **Why the original `r4-rc1` profile leaves `USER_NS` off.** The diagnostic Image
 `28844d613ba85c57c572685ba5e74fb3a57b450de98659afd6f883d2cdd005ae` booted

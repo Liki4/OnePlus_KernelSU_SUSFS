@@ -1,7 +1,7 @@
 # Liki4Kernel Upstream Status
 
-Last checked: **2026-12-16 00:07:09 UTC**
-Monitor run: [49680288953](https://github.com/Liki4/OnePlus_KernelSU_SUSFS/actions/runs/49680288953)
+Last checked: **2026-12-16 12:03:38 UTC**
+Monitor run: [49792083692](https://github.com/Liki4/OnePlus_KernelSU_SUSFS/actions/runs/49792083692)
 
 | Category | Upstream | Ref/source | Short SHA | Version / note | Status |
 |----------|----------|------------|-----------|----------------|--------|

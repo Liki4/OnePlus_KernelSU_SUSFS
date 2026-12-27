@@ -1,13 +1,13 @@
 # Liki4Kernel Upstream Status
 
-Last checked: **2026-12-27 00:05:36 UTC**
-Monitor run: [52029050855](https://github.com/Liki4/OnePlus_KernelSU_SUSFS/actions/runs/52029050855)
+Last checked: **2026-12-27 12:03:04 UTC**
+Monitor run: [52105565188](https://github.com/Liki4/OnePlus_KernelSU_SUSFS/actions/runs/52105565188)
 
 | Category | Upstream | Ref/source | Short SHA | Version / note | Status |
 |----------|----------|------------|-----------|----------------|--------|
 | patch | `KernelSU-Next/KernelSU-Next` | `v3.4.2` | `4c706b593866` | `v3.4.2` | unchanged |
 | patch | `simonpunk/susfs4ksu` | `gki-android15-6.6` | `07b2a1449958` | `v2.4.0` | unchanged |
-| patch | `WildKernels/kernel_patches` | `main` | `faf1241b3635` | `main` | changed |
+| patch | `WildKernels/kernel_patches` | `main` | `7f5ba866e733` | `main` | changed |
 | patch | `vc-teahouse/Baseband-guard` | `main` | `48d9fdea643b` | `main` | unchanged |
 | kernel_source | `OnePlusOSS/android_kernel_common_oneplus_sm8750` | `oneplus/sm8750_b_16.0.0_oneplus_13` | `e1b346b6b4f4` | `6.6.118` | unchanged |
 | kernel_source | `OnePlusOSS/android_kernel_modules_and_devicetree_oneplus_sm8750` | `oneplus/sm8750_b_16.0.0_oneplus_13` | `d50b305f7da9` | `oneplus/sm8750_b_16.0.0_oneplus_13` | unchanged |

@@ -13,7 +13,7 @@ dist=$(realpath -m -- "$2")
 [[ ! -e $work && ! -e $dist ]] || { echo 'refusing existing workdir or distdir' >&2; exit 2; }
 [[ $work != "$dist" && $work != "$dist/"* && $dist != "$work/"* ]] || { echo 'workdir and distdir must be disjoint' >&2; exit 2; }
 T=$(cd "$(dirname "$0")" && pwd)
-ack_commit=c4127a25dcf3c8923daffa62632816f6acf0e135
+ack_commit=cfe96e1b603c6dbc4e916e54e30ef4b984326e0a
 clang_commit=2d4dcbff7cb42f360f368bacf51cfe711fd1cb0f
 
 # verify pinned non-secret inputs before any fetching
@@ -80,28 +80,30 @@ bash "$T/apply-r4.sh" "$s"
 bash "$T/apply-r5-bbr3.sh" "$s"
 bash "$T/apply-r5-hmbird.sh" --apply "$s"
 patch -d "$s" -p1 --forward --batch --fuzz=0 < "$T/r6-counted-by-genksyms.patch"
-cp "$T/gki-module-signer.pem" "$s/certs/op13-r37.pem"
+cp "$T/gki-module-signer.pem" "$s/certs/op13-r43.pem"
 mv "$s/.git" "$work/common.git"
 
 # --- output tree preparation ---
 mkdir -p "$out"
 cp "$T/r5-base.config" "$out/.config"
-cp "$T/r37-abi-symbols.raw" "$out/abi_symbollist.raw"
+LC_ALL=C sort -u "$T/r37-abi-symbols.raw" "$T/r43-abi-additions.raw" > "$out/abi_symbollist.raw"
+echo "9c37a73f2ce5e1cfb03502563be97ac25ce9d7e055343bee5a6178a107e04edd  $out/abi_symbollist.raw" | sha256sum -c -
 printf '%s\n' '-android15-8' > "$out/localversion.liki4"
-"$s/scripts/config" --file "$out/.config" -d LTO_NONE -e LTO_CLANG_THIN -d DEFAULT_CUBIC -e DEFAULT_BBR3
+"$s/scripts/config" --file "$out/.config" -d LTO_NONE -e LTO_CLANG_THIN -d DEFAULT_CUBIC -e DEFAULT_BBR3 \
+    --set-str SYSTEM_TRUSTED_KEYS certs/op13-r43.pem
 
 export PATH="$tc/bin:$PATH"
-export LC_ALL=C TZ=UTC KBUILD_BUILD_USER=switch KBUILD_BUILD_HOST=LiPi KBUILD_BUILD_VERSION=3
-export KBUILD_BUILD_TIMESTAMP='Wed Dec  2 15:59:34 UTC 2026'
+export LC_ALL=C TZ=UTC KBUILD_BUILD_USER=builder KBUILD_BUILD_HOST=local KBUILD_BUILD_VERSION=1
+export KBUILD_BUILD_TIMESTAMP='Sat Dec 26 03:29:02 UTC 2026'
 export KCFLAGS='-mtune=oryon-1 -mllvm -regalloc-enable-advisor=release'
 
 cat > "$work/target-ld" <<'WRAP'
 #!/bin/sh
-exec ld.lld --threads=2 --thinlto-jobs=2 -mllvm -regalloc-enable-advisor=release "$@"
+exec ld.lld --threads=4 --thinlto-jobs=4 -mllvm -regalloc-enable-advisor=release "$@"
 WRAP
 chmod +x "$work/target-ld"
 
-k=(make -C "$s" O="$out" ARCH=arm64 LLVM=1 LLVM_IAS=1 LD="$work/target-ld" -j2)
+k=(make -C "$s" O="$out" ARCH=arm64 LLVM=1 LLVM_IAS=1 LD="$work/target-ld" -j5)
 "${k[@]}" olddefconfig
 "${k[@]}" Image modules
 
@@ -112,7 +114,7 @@ python3 "$T/verify.py" "$out/arch/arm64/boot/Image" "$out/Module.symvers" --prof
 grep -Fq -- '-mtune=oryon-1' "$out/kernel/sched/.fair.o.cmd" || { echo "oryon tuning flag missing in .fair.o.cmd" >&2; exit 1; }
 
 # --- pack exactly one AK3 zip into the fresh dist dir ---
-zip=$dist/Liki4Kernel_OP13_A17_202_android15-6.6.118_KSUN_33355_SuSFS_v2.4.0_r6-rc1.zip
+zip=$dist/Liki4Kernel_OP13_A17_300_202_android15-6.6.118_KSUN_33355_SuSFS_v2.4.0_r6-rc1.zip
 bash "$T/pack-ak3.sh" "$out/arch/arm64/boot/Image" "$zip" ksun-susfs-r6-rc1
 unzip -p "$zip" Image | cmp - "$out/arch/arm64/boot/Image"
 echo "build-release-ak3 OK: $zip"

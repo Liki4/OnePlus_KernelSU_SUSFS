@@ -11,6 +11,7 @@ import stat
 import subprocess
 import tempfile
 import unittest
+import zipfile
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
@@ -18,7 +19,7 @@ T = REPO / 'experimental' / 'oos17-6.6.118'
 RELEASE_SCRIPT = REPO / 'scripts' / 'release-oos17-ak3.sh'
 BUILD_SCRIPT = T / 'build-release-ak3.sh'
 
-NEW_NAME = 'Liki4Kernel_OP13_A17_202_android15-6.6.118_KSUN_33355_SuSFS_v2.4.0_r6-rc1.zip'
+NEW_NAME = 'Liki4Kernel_OP13_A17_300_202_android15-6.6.118_KSUN_33355_SuSFS_v2.4.0_r6-rc1.zip'
 OLD_NAMES = [
     'Liki4Kernel_OP13-CPH_A15_android15-6.6.56_KSUN_33355_SuSFS_v2.4.0.zip',
     'Liki4Kernel_OP13-CPH_A15_android15-6.6.89_KSUN_33355_SuSFS_v2.4.0.zip',
@@ -237,6 +238,55 @@ class BuildScriptOfflineTest(unittest.TestCase):
         symbols = hashlib.sha256((T / 'r37-abi-symbols.raw').read_bytes()).hexdigest()
         self.assertEqual(config, '052cfa419ef7bca031efd0fd861fe9d09f9835ed0bbe7bc923917a4c42c80bd6')
         self.assertEqual(symbols, 'f5e0b0e62e82c6e2e9b26e41ea745fc36a98320af05af07909d68bedff5bc3e3')
+
+    def test_r43_abi_is_the_pinned_additive_update(self):
+        old = set((T / 'r37-abi-symbols.raw').read_bytes().splitlines())
+        delta = (T / 'r43-abi-additions.raw').read_bytes().splitlines()
+        self.assertEqual(len(delta), 18)
+        current = b'\n'.join(sorted(old.union(delta))) + b'\n'
+        digest = hashlib.sha256(current).hexdigest()
+        self.assertEqual(digest, '9c37a73f2ce5e1cfb03502563be97ac25ce9d7e055343bee5a6178a107e04edd')
+        self.assertIn(digest, BUILD_SCRIPT.read_text())
+        self.assertIn(NEW_NAME, BUILD_SCRIPT.read_text())
+
+    def test_r6_ak3_embeds_active_slot_guard_before_boot_access(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            src = root / 'ak3'
+            for rel in ('tools/ak3-core.sh', 'tools/magiskboot',
+                        'META-INF/com/google/android/update-binary'):
+                (src / rel).parent.mkdir(parents=True, exist_ok=True)
+                write_executable(src / rel, 'exit 1\n')
+            script = src / 'anykernel.sh'
+            script.write_text("properties() { '\nkernel.string=original\ndo.devicecheck=0\n"
+                              "device.name1=\ndo.check_boot_version=0\n'; }\nblock=boot\n"
+                              "is_slot_device=auto\n. tools/ak3-core.sh\nsplit_boot\n")
+            image = root / 'Image'
+            image.write_bytes(b'fixture-image')
+            output = root / NEW_NAME
+            cmd = ['bash', str(T / 'pack-ak3.sh'), str(image), str(output), 'ksun-susfs-r6-rc1']
+            env = dict(os.environ, AK3_SRC=str(src))
+            subprocess.run(cmd, env=env, capture_output=True, check=True)
+            with zipfile.ZipFile(output) as archive:
+                self.assertEqual(archive.read('Image'), image.read_bytes())
+                self.assertEqual(archive.getinfo('Image').external_attr >> 16, 0o100755)
+                ak = archive.read('anykernel.sh').decode()
+                self.assertIn('do.devicecheck=1', ak)
+                self.assertIn('device.name1=OP5D55L1', ak)
+                self.assertEqual(ak.count('. tools/ak3-core.sh'), 1)
+                guard = (T / 'ak3-active-slot.sh').read_text().strip()
+                self.assertIn(guard, ak[:ak.index('split_boot')])
+                subprocess.run(['sh', '-n'], input=ak, text=True, check=True)
+                info = archive.read('OP13-6.6.118_A17_300.txt').decode()
+                self.assertIn('module_signers=r43,r37', info)
+                self.assertIn('slot=active-only', info)
+            # A changed upstream template must never produce an unguarded ZIP.
+            script.write_text('split_boot\n')
+            cmd[3] = str(root / 'unsafe.zip')
+            bad = subprocess.run(cmd, env=env, capture_output=True, text=True)
+            self.assertNotEqual(bad.returncode, 0)
+            self.assertIn('unexpected AK3 setup entry point', bad.stderr)
+            self.assertFalse((root / 'unsafe.zip').exists())
 
     def test_counted_by_patch_applies_zero_fuzz_and_rejects_altered_preimage(self):
         patch = T / 'r6-counted-by-genksyms.patch'

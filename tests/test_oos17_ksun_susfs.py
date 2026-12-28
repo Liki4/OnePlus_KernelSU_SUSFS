@@ -32,6 +32,18 @@ KSUN_CONFIG = (
     'CONFIG_KSU_SUSFS_SUS_PATH=y',
 )
 
+CAKE_CONFIG = (
+    'CONFIG_NET_SCH_CAKE=y',
+    'CONFIG_DEFAULT_CUBIC=y',
+    'CONFIG_DEFAULT_TCP_CONG="cubic"',
+    '# CONFIG_NET_SCH_DEFAULT is not set',
+    'CONFIG_TCP_CONG_BBR=y',
+    'CONFIG_UNICODE=y',
+    'CONFIG_NET_SCH_FQ=y',
+    'CONFIG_NET_SCH_FQ_CODEL=y',
+)
+
+
 PIE_CONFIG = (
     'CONFIG_NET_SCH_PIE=y',
     'CONFIG_DEFAULT_CUBIC=y',
@@ -51,16 +63,20 @@ def load_verify():
     return module
 
 
-def synthetic_image(config_text, release=b'6.6.118-android15-8-Liki4Kernel-4k', tag=b'v3.4.2\0'):
+def synthetic_image(config_text, release=b'6.6.118-android15-8-Liki4Kernel-4k', tag=b'v3.4.2\0', omit_cert_indices=()):
     pem = (TARGET / 'gki-module-signer.pem').read_text()
-    der = ssl.PEM_cert_to_DER_cert(pem)
-    body = bytearray(b'\0' * 4096)
+    blocks = re.findall(r'-----BEGIN CERTIFICATE-----.*?-----END CERTIFICATE-----', pem, re.S)
+    ders = [ssl.PEM_cert_to_DER_cert(block) for i, block in enumerate(blocks) if i not in omit_cert_indices]
+    body = bytearray(b'\0' * 8192)
     body[56:60] = b'ARMd'
     banner = b'Linux version ' + release + b' (builder@example) #1\n'
     body[256:256 + len(banner)] = banner
     blob = b'IKCFG_ST' + gzip.compress(config_text.encode()) + b'IKCFG_ED'
     body[1024:1024 + len(blob)] = blob
-    body[3072:3072 + len(der)] = der
+    pos = 3072
+    for der in ders:
+        body[pos:pos + len(der)] = der
+        pos += len(der)
     return bytes(body) + tag
 
 
@@ -100,6 +116,16 @@ class VerifyKsunSusfsTest(unittest.TestCase):
     def test_valid_ksun_susfs_image_passes(self):
         self.run_verify(valid_config(self.verify_mod))
 
+    def test_missing_either_gki_signer_cert_fails(self):
+        for omit in ((0,), (1,)):
+            with self.subTest(omit_cert_indices=omit):
+                with tempfile.TemporaryDirectory() as td:
+                    image = Path(td) / 'Image'
+                    image.write_bytes(synthetic_image(valid_config(self.verify_mod), omit_cert_indices=omit))
+                    symvers = symvers_file(td, self.verify_mod)
+                    with self.assertRaisesRegex(ValueError, 'stock GKI public module certificate missing or changed'):
+                        self.verify_mod.verify(image, symvers, 'ksun-susfs', None)
+
     def test_baseline_rejects_kernelSU(self):
         config = '\n'.join(list(self.verify_mod.REQUIRED) + [
             'CONFIG_CC_VERSION_TEXT="clang version 18.0.0 r510928"',
@@ -124,6 +150,52 @@ class VerifyKsunSusfsTest(unittest.TestCase):
             with self.subTest(option=option):
                 with self.assertRaises(ValueError):
                     self.run_verify(valid_config(self.verify_mod, extra=(option,)))
+
+    def cake_config(self, extra=(), omit=()):
+        return valid_config(self.verify_mod, extra=list(CAKE_CONFIG) + list(extra), omit=omit)
+
+    def test_valid_ksun_susfs_cake_image_passes(self):
+        self.run_verify(self.cake_config(), profile='ksun-susfs-cake')
+
+    def test_cake_profile_rejects_missing_or_module_cake(self):
+        with self.assertRaisesRegex(ValueError, 'missing effective config'):
+            self.run_verify(self.cake_config(omit=('CONFIG_NET_SCH_CAKE=y',)), profile='ksun-susfs-cake')
+        module_config = self.cake_config(omit=('CONFIG_NET_SCH_CAKE=y',), extra=('CONFIG_NET_SCH_CAKE=m',))
+        with self.assertRaises(ValueError):
+            self.run_verify(module_config, profile='ksun-susfs-cake')
+
+    def test_cake_profile_rejects_missing_ksu(self):
+        with self.assertRaisesRegex(ValueError, 'missing effective config'):
+            self.run_verify(self.cake_config(omit=('CONFIG_KSU=y',)), profile='ksun-susfs-cake')
+
+    def test_cake_profile_rejects_changed_tcp_default(self):
+        config = self.cake_config(
+            omit=('CONFIG_DEFAULT_TCP_CONG="cubic"',),
+            extra=('CONFIG_DEFAULT_TCP_CONG="bbr"',),
+        )
+        with self.assertRaises(ValueError):
+            self.run_verify(config, profile='ksun-susfs-cake')
+
+    def test_cake_profile_rejects_net_sch_default(self):
+        config = self.cake_config(omit=('# CONFIG_NET_SCH_DEFAULT is not set',), extra=('CONFIG_NET_SCH_DEFAULT=y',))
+        with self.assertRaises(ValueError):
+            self.run_verify(config, profile='ksun-susfs-cake')
+
+    def test_cake_profile_rejects_unapproved_feature_options(self):
+        forbidden = (
+            'CONFIG_NET_SCH_PIE=y',
+            'CONFIG_IP_NF_TARGET_TTL=y',
+            'CONFIG_IP_SET=y',
+            'CONFIG_NTSYNC=y',
+        )
+        for option in forbidden:
+            with self.subTest(option=option):
+                with self.assertRaises(ValueError):
+                    self.run_verify(self.cake_config(extra=(option,)), profile='ksun-susfs-cake')
+
+    def test_plain_ksun_susfs_rejects_cake(self):
+        with self.assertRaises(ValueError):
+            self.run_verify(valid_config(self.verify_mod, extra=('CONFIG_NET_SCH_CAKE=y',)))
 
     def pie_config(self, extra=(), omit=()):
         return valid_config(self.verify_mod, extra=list(PIE_CONFIG) + list(extra), omit=omit)
@@ -665,7 +737,7 @@ class VerifyKsunSusfsTest(unittest.TestCase):
             lines=[]
             for name in ('ksun-susfs','pie','fq-pie','tmpfs','cake','ttl-hl','ipset','nat6'):
                 lines += (TARGET/(name+'.fragment')).read_text().splitlines()
-            lines=['CONFIG_SYSTEM_TRUSTED_KEYS="certs/op13-r37.pem"']+lines+['CONFIG_LOCALVERSION="-Liki4Kernel-4k"']
+            lines=['CONFIG_SYSTEM_TRUSTED_KEYS="certs/op13-r43.pem"']+lines+['CONFIG_LOCALVERSION="-Liki4Kernel-4k"']
             self.assertEqual(len(lines),len(set(lines)))
             for needle in ('CONFIG_NET_SCH_CAKE=y','CONFIG_IP_NF_TARGET_TTL=y','CONFIG_IP_SET_MAX=256','CONFIG_IP6_NF_TARGET_MASQUERADE=y'):
                 self.assertIn(needle,lines)
@@ -753,7 +825,18 @@ class PipelineStaticTest(unittest.TestCase):
         self.assertIn('ksun-susfs.fragment', text)
         self.assertIn('--profile "$PROFILE"', text)
         self.assertIn('pack-ak3.sh', text)
-        self.assertIn('Liki4Kernel_OP13_A17_202_android15-6.6.118_KSUN_33355_SuSFS_v2.4.0.zip', text)
+        self.assertIn('manifest_16683816.xml', text)
+        self.assertIn('cfe96e1b603c6dbc4e916e54e30ef4b984326e0a', text)
+        self.assertIn('Liki4Kernel_OP13_A17_300_android15-6.6.118_KSUN_33355_SuSFS_v2.4.0.zip', text)
+
+    def test_cake_is_diagnostic_and_not_routed_to_zip_or_feature_patches(self):
+        text = (REPO / '.github/workflows/oos17-baseline.yml').read_text()
+        self.assertIn("if: ${{ inputs.profile != 'baseline' && !startsWith(inputs.profile, 'ksun-susfs') }}", text)
+        self.assertIn('if [[ "$PROFILE" == ksun-susfs* && "$PROFILE" != ksun-susfs-cake ]]; then\n            zip_name=', text)
+        self.assertNotIn('zip_name=${zip_name%.zip}_CAKE_rc1.zip', text)
+        self.assertIn("if: ${{ !startsWith(inputs.profile, 'ksun-susfs') || inputs.profile == 'ksun-susfs-cake' }}\n        with:", text)
+        self.assertIn("if: startsWith(inputs.profile, 'ksun-susfs') && inputs.profile != 'ksun-susfs-cake'\n        with:", text)
+        self.assertNotIn('SuSFS_v2.4.0*.zip', text)
 
     def test_apply_script_pins_and_zero_reject_integration(self):
         text = (TARGET / 'apply-ksun-susfs.sh').read_text()
@@ -799,7 +882,7 @@ class PipelineStaticTest(unittest.TestCase):
         self.assertIn('{smoke|btf|ksun|pie|fq-pie|tmpfs|cake}', run)
         self.assertIn('OP13-KSUN-SUSFS-PASSED', run)
         self.assertIn('e1e9dce98430c5c6f231f7094a8c7f4ecaf50948', ak3)
-        self.assertIn('OP13-6.6.118_A17_202.txt', ak3)
+        self.assertIn('OP13-6.6.118_A17_300.txt', ak3)
         self.assertIn('zipfile', ak3)
 
 

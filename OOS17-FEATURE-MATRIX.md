@@ -1,7 +1,10 @@
 # OnePlus 13 CPH2653 GLO: OxygenOS 17.0.1.202 feature matrix
 
+For the newer `.300/.202` dual-signer r6 and its `.300` hardware results, see
+[the r6 baseline](docs/2026-12-26-oos17-300-changelog.md). This matrix describes the earlier `.202` builds.
+
 Scope: OnePlus 13 `CPH2653_17.0.1.202(EX01)` GLO, compared with the A15/A16
-feature set. The latest fingerprint-matched phone boot is local `r5-rc1`.
+feature set. The fingerprint-matched `.202` phone boot here is local `r5-rc1`.
 `r4-rc1-userns` is its previously tested rollback and historical control.
 The [published root-only r1](https://github.com/Liki4/OnePlus_KernelSU_SUSFS/releases/tag/oos17-17.0.1.202-r1)
 and the documented `r2-rc1` rollback are not the current feature baseline.

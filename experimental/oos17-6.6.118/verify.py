@@ -1,4 +1,4 @@
-"""Verify an experimental OP13 OOS 17 Image against Google build 15863337."""
+"""Verify an experimental OP13 OOS 17 Image against Google build 16683816."""
 
 import argparse
 import gzip
@@ -8,7 +8,12 @@ import ssl
 from pathlib import Path
 
 
-CERT = "35378257571909317a22f1a71edd672034b86e877874699cea1d317205353d6e"
+CERTS = (
+    # r43 (.300 / build 16683816)
+    "dcbd74f43c4c9847651f2939bd4f3613ef43277a149e645d08502e8977642846",
+    # r37 (.202 / build 15863337)
+    "35378257571909317a22f1a71edd672034b86e877874699cea1d317205353d6e",
+)
 FEATURES = Path(__file__).with_name("features.fragment")
 KSUN_SUSFS = Path(__file__).with_name("ksun-susfs.fragment")
 R2 = "ksun-susfs-r2-rc1"
@@ -30,7 +35,8 @@ TTL_HL_KEYS = {
 PIE_PROFILES = ("ksun-susfs-pie", "ksun-susfs-fq-pie") + R2_PROFILES
 TMPFS_PROFILE = "ksun-susfs-tmpfs"
 TMPFS_KEYS = {"CONFIG_TMPFS_XATTR", "CONFIG_TMPFS_POSIX_ACL"}
-ROOT_PROFILES = ("ksun-susfs", TMPFS_PROFILE) + PIE_PROFILES
+CAKE_ONLY = "ksun-susfs-cake"
+ROOT_PROFILES = ("ksun-susfs", CAKE_ONLY, TMPFS_PROFILE) + PIE_PROFILES
 PIE = "CONFIG_NET_SCH_PIE"
 FQ_PIE = "CONFIG_NET_SCH_FQ_PIE"
 PIE_REQUIRED = {
@@ -49,9 +55,9 @@ PRESERVED_STOCK_FEATURES = {
     "CONFIG_NET_SCH_FQ",
     "CONFIG_NET_SCH_FQ_CODEL",
 }
-# All 9,450 official Module.symvers rows, including provider, GPL and namespace.
+# All 9,468 official Module.symvers rows, including provider, GPL and namespace.
 # Sorting tolerates link order differences but not additions, omissions or edits.
-SYMVERS = "f52ef636c4986508550735a5e29b872268179d0623ec0a687ca9a0038a38a2bf"
+SYMVERS = "ab67374169d595cdcbe9591ee618d66f2458432b866f97d05568bd18a2958bae"
 USERNS_EXPORTS = (
     b'0x174c41e4\tfrom_kgid\tvmlinux\tEXPORT_SYMBOL\t',
     b'0x17f5c17e\tmake_kuid\tvmlinux\tEXPORT_SYMBOL\t',
@@ -62,6 +68,7 @@ USERNS_EXPORTS = (
 )
 REQUIRED = (
     "CONFIG_ARM64_4K_PAGES=y",
+    "CONFIG_ARM64_ERRATUM_4118414=y",
     "CONFIG_ANDROID_VENDOR_HOOKS=y",
     "CONFIG_CFI_CLANG=y",
     "CONFIG_DEBUG_INFO_BTF=y",
@@ -86,7 +93,7 @@ BASELINE_DISABLED = (
 
 def verify(image, symvers, profile="baseline", config_out=None):
     display_profile = profile
-    # Both use the R4-on config, tag and exact 9,450 + 6 export gates.
+    # Both use the R4-on config, tag and exact 9,468 + 6 export gates.
     userns = profile in (R4_USERNS, R5, R6)
     if userns:
         profile = R4
@@ -112,7 +119,11 @@ def verify(image, symvers, profile="baseline", config_out=None):
     if profile in (TMPFS_PROFILE,) + R2_PROFILES:
         required.update(PIE_REQUIRED - {PIE + "=y"})
         required.update(key + "=y" for key in TMPFS_KEYS)
-    if profile in R2_PROFILES:
+    if profile == CAKE_ONLY:
+        required.update(PIE_REQUIRED - {PIE + "=y"})
+        if re.search(r"^CONFIG_NET_SCH_DEFAULT=[ym]$", config, re.M):
+            raise ValueError("default qdisc override enabled in CAKE profile")
+    if profile == CAKE_ONLY or profile in R2_PROFILES:
         required.add("CONFIG_NET_SCH_CAKE=y")
     if profile in (TTL_HL, R3, R4):
         required.update(key + "=y" for key in TTL_HL_KEYS)
@@ -161,7 +172,7 @@ def verify(image, symvers, profile="baseline", config_out=None):
             forbidden.discard(FQ_PIE)
         if profile in (TMPFS_PROFILE,) + R2_PROFILES:
             forbidden.difference_update(TMPFS_KEYS)
-        if profile in R2_PROFILES:
+        if profile == CAKE_ONLY or profile in R2_PROFILES:
             forbidden.discard("CONFIG_NET_SCH_CAKE")
         if profile in (TTL_HL, R3, R4):
             forbidden.difference_update(TTL_HL_KEYS)
@@ -204,8 +215,10 @@ def verify(image, symvers, profile="baseline", config_out=None):
     if not re.search(rf'^CONFIG_CC_VERSION_TEXT="[^"\n]*\b{compiler}\b', config, re.M):
         raise ValueError(f"expected clang {compiler}")
     pem = Path(__file__).with_name("gki-module-signer.pem").read_text()
-    der = ssl.PEM_cert_to_DER_cert(pem)
-    if hashlib.sha256(der).hexdigest() != CERT or der not in binary:
+    blocks = re.findall(r"-----BEGIN CERTIFICATE-----.*?-----END CERTIFICATE-----", pem, re.S)
+    ders = [ssl.PEM_cert_to_DER_cert(block) for block in blocks]
+    if (tuple(hashlib.sha256(der).hexdigest() for der in ders) != CERTS or
+            any(der not in binary for der in ders)):
         raise ValueError("stock GKI public module certificate missing or changed")
     lines = symvers.read_bytes().splitlines()
     if userns:
@@ -217,7 +230,7 @@ def verify(image, symvers, profile="baseline", config_out=None):
         lines = remaining
     fingerprint = hashlib.sha256(b"\n".join(sorted(lines)) + b"\n").hexdigest()
     if fingerprint != SYMVERS:
-        raise ValueError(f"export table differs from build 15863337 ({fingerprint})")
+        raise ValueError(f"export table differs from build 16683816 ({fingerprint})")
     if profile in (R3, R4) and b'v3.4.2\0' not in binary:
         if display_profile in (R5, R6):
             raise ValueError(f'missing KSUN v3.4.2 release tag in {display_profile} Image')
@@ -227,9 +240,9 @@ def verify(image, symvers, profile="baseline", config_out=None):
     if config_out is not None:
         config_out.write_text(config)
     if userns:
-        print(f"{display_profile}: arm64 4K, config, stock GKI public certificate and {len(lines)} stock export rows match + 6 pinned USER_NS exports")
+        print(f"{display_profile}: arm64 4K, config, both GKI public certificates and {len(lines)} stock export rows match + 6 pinned USER_NS exports")
     else:
-        print(f"{profile}: arm64 4K, config, stock GKI public certificate and {len(lines)} export rows match")
+        print(f"{profile}: arm64 4K, config, both GKI public certificates and {len(lines)} export rows match")
 
 
 if __name__ == "__main__":

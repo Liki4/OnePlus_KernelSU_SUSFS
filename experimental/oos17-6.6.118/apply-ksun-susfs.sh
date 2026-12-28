@@ -9,7 +9,7 @@ fi
 common=$(realpath "$1")
 target=$(cd "$(dirname "$0")" && pwd)
 repo=$(cd "$target/../.." && pwd)
-expected_common=c4127a25dcf3c8923daffa62632816f6acf0e135
+expected_common=cfe96e1b603c6dbc4e916e54e30ef4b984326e0a
 ksun_commit=4c706b5938665866ebe16944a481a7b91e3396af
 susfs_commit=27dd26e169d1ccec7b4d48bb2d157aaa90bb18a5
 ksun_sha256=f693c13d195ca1cd99865a3990393aae76ea4e577d17ca4bb8c81b14c5b10784
@@ -98,7 +98,7 @@ grep -qxF 'CFLAGS_exec.o += -DKSU_NO_PREINIT' "$common/fs/Makefile" || \
   printf '\nCFLAGS_exec.o += -DKSU_NO_PREINIT\n' >> "$common/fs/Makefile"
 
 # No BUILD.bazel source-list edit is needed: pinned Kleaf revision
-# f71dbd37ecb1a45fadbcce80d1beeb5fb1833166 defines common_kernel_sources with
+# a4049bc9debc1f1aa10f5846911d2c8d655be8ee defines common_kernel_sources with
 # native.glob(["**"]), so drivers/kernelsu/**, fs/susfs.c and include/linux/susfs*.h
 # are already part of the sandboxed kernel source filegroup.
 

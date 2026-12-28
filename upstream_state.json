@@ -1,5 +1,5 @@
 {
-  "checked_at": "2026-12-28 00:05:44 UTC",
+  "checked_at": "2026-12-28 12:03:17 UTC",
   "repository": "Liki4/OnePlus_KernelSU_SUSFS",
   "upstreams": {
     "baseband_guard": {
@@ -60,7 +60,7 @@
     },
     "wildkernel_patches": {
       "category": "patch",
-      "sha": "df732e31f8c4b0fcafbc131e20f8003d22316989",
+      "sha": "9200df190a872d735d2c8ea41c691926bb094539",
       "source": "WildKernels/kernel_patches@main",
       "status": "changed",
       "version": "main"

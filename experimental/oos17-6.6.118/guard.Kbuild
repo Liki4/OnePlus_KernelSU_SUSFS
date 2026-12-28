@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-2.0
-# This adapter targets only ACK c4127a25dcf3 and its DEFINE_LSM interface.
+# This adapter targets only ACK cfe96e1b603c and its DEFINE_LSM interface.
 obj-$(CONFIG_BBG) += bbg.o
 bbg-y := baseband_guard.o blkdev_helper.o tracing/tracing.o
 ccflags-y += -DBBG_USE_DEFINE_LSM -DBBG_COMPAT_SELINUX_CRED -DBB_HAS_SELINUX_STATE -DBB_HAS_IOCTL_COMPAT

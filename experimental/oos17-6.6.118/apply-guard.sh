@@ -2,7 +2,7 @@
 set -euo pipefail
 
 target=$(cd "$(dirname "$0")" && pwd)
-common=$(realpath "${1:?expected r37 common source with the features profile applied}")
+common=$(realpath "${1:?expected r43 common source with the features profile applied}")
 rev=48d9fdea643bcb41d204541400e9d8656b97a54f
 dest="$common/security/baseband-guard"
 [[ ! -e "$dest" && ! -L "$dest" ]]

@@ -1,4 +1,4 @@
-"""Verify an experimental OP13 OOS 17 Image against Google build 15863337."""
+"""Verify an experimental OP13 OOS 17 Image against Google build 16683816 (.300 / .202)."""
 
 import argparse
 import gzip
@@ -8,7 +8,12 @@ import ssl
 from pathlib import Path
 
 
-CERT = "35378257571909317a22f1a71edd672034b86e877874699cea1d317205353d6e"
+CERTS = (
+    # r43 (.300 / build 16683816)
+    "dcbd74f43c4c9847651f2939bd4f3613ef43277a149e645d08502e8977642846",
+    # r37 (.202 / build 15863337)
+    "35378257571909317a22f1a71edd672034b86e877874699cea1d317205353d6e",
+)
 FEATURES = Path(__file__).with_name("features.fragment")
 KSUN_SUSFS = Path(__file__).with_name("ksun-susfs.fragment")
 ROOT_PROFILES = ("ksun-susfs", "ksun-susfs-cake")
@@ -29,11 +34,12 @@ PRESERVED_STOCK_FEATURES = {
     "CONFIG_NET_SCH_FQ",
     "CONFIG_NET_SCH_FQ_CODEL",
 }
-# All 9,450 official Module.symvers rows, including provider, GPL and namespace.
+# All 9,468 official Module.symvers rows, including provider, GPL and namespace.
 # Sorting tolerates link order differences but not additions, omissions or edits.
-SYMVERS = "f52ef636c4986508550735a5e29b872268179d0623ec0a687ca9a0038a38a2bf"
+SYMVERS = "ab67374169d595cdcbe9591ee618d66f2458432b866f97d05568bd18a2958bae"
 REQUIRED = (
     "CONFIG_ARM64_4K_PAGES=y",
+    "CONFIG_ARM64_ERRATUM_4118414=y",
     "CONFIG_ANDROID_VENDOR_HOOKS=y",
     "CONFIG_CFI_CLANG=y",
     "CONFIG_DEBUG_INFO_BTF=y",
@@ -107,16 +113,18 @@ def verify(image, symvers, profile="baseline", config_out=None):
     if not re.search(r'^CONFIG_CC_VERSION_TEXT="[^"\n]*r510928\b', config, re.M):
         raise ValueError("expected clang r510928")
     pem = Path(__file__).with_name("gki-module-signer.pem").read_text()
-    der = ssl.PEM_cert_to_DER_cert(pem)
-    if hashlib.sha256(der).hexdigest() != CERT or der not in binary:
+    blocks = re.findall(r"-----BEGIN CERTIFICATE-----.*?-----END CERTIFICATE-----", pem, re.S)
+    ders = [ssl.PEM_cert_to_DER_cert(block) for block in blocks]
+    if (tuple(hashlib.sha256(der).hexdigest() for der in ders) != CERTS or
+            any(der not in binary for der in ders)):
         raise ValueError("stock GKI public module certificate missing or changed")
     lines = symvers.read_bytes().splitlines()
     fingerprint = hashlib.sha256(b"\n".join(sorted(lines)) + b"\n").hexdigest()
     if fingerprint != SYMVERS:
-        raise ValueError(f"export table differs from build 15863337 ({fingerprint})")
+        raise ValueError(f"export table differs from build 16683816 ({fingerprint})")
     if config_out is not None:
         config_out.write_text(config)
-    print(f"{profile}: arm64 4K, config, stock GKI public certificate and {len(lines)} export rows match")
+    print(f"{profile}: arm64 4K, config, {len(ders)} stock GKI public certificates and {len(lines)} export rows match")
 
 
 if __name__ == "__main__":

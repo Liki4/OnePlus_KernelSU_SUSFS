@@ -10,6 +10,7 @@ CPH2653_17.0.0.102; the `.202` findings below use a separate verified OTA.
 | --- | --- | --- |
 | `17.0.0.102(EX01)` | Stock boot, vendor boot and vendor DLKM inspected; Google build 15863337 matches the boot kernel byte for byte. | Experimental reference; no device boot test. |
 | `17.0.1.202(EX01)` | Verified all four images against the OTA manifest; the kernel matches `.102`. All 96 system modules match Google build 15863337 by name and SHA-256. | The tester reports KernelSU-Next and SUSFS v2.4.0 working on a physical phone with `ksun-susfs`. The separate `features-guard` profile is QEMU-tested only. |
+| `17.0.2.300(EX01)` | Inspected `firmware/CPH2649IN_17.0.2.300_H.10` (`system_dlkm`, `vendor_dlkm`, `vendor_boot`, `dtbo`); all four match the live `CPH2653_17.0.2.300(EX01)` `_b` partitions byte-for-byte. Boot kernel matches Google build 16683816 (`android15-6.6-2026-01_r43`, `cfe96e1b603c6dbc4e916e54e30ef4b984326e0a`) byte-for-byte. | Experimental CI target updated to build 16683816 with dual `r43` + `r37` public module signer trust; not yet CI-built or hardware-tested. |
 
 For [`.202` GLO](https://community.oneplus.com/thread/2261370158842904579),
 the vendor update service identifies the target as `CPH2653_11.H.08_3080_202611130254`.
@@ -515,6 +516,125 @@ Moving CAKE to a `.ko` is not a demonstrated workaround: the built-in
 neither of which is in r1's export table. Do not widen the KMI as a
 shortcut. Next investigate stock base type-ID/string compatibility for
 signed split modules; retain their bytes and the signature and ABI checks.
+
+#### Attribution: same signed modules, CAKE off / on / off
+
+The stock control was the Image verified byte-for-byte against the
+kernel payload of the `.202` OTA boot partition. One NIC-less QEMU
+initramfs loaded 16 `.202` system modules with `finit_module(..., "", 0)`:
+`libarc4`, `rfkill`, `bluetooth`, `tls`, `zsmalloc`, `zram`,
+`virtio_pci_modern_dev`, `virtio_pci_legacy_dev`, `virtio_pci`, `virtio_blk`,
+`mii`, `can-dev`, `vcan`, `can`, `slhc`, `usbmon`. Each module matched
+the corresponding Google 15863337 module byte-for-byte. For readable
+sysfs entries the probe compared the **whole** blob to the module's
+ELF `.BTF` section, then checked nonzero type-name offsets against
+their meanings with the stock base. A proven wrong name is sufficient
+to reject the metadata; correct names alone do not prove correct types.
+
+All 16 modules loaded in every row:
+
+| Image | Readable module BTF / 16 | Proven wrong by name among readable entries |
+| --- | ---: | --- |
+| Stock `.202` | 16 | None; reference. |
+| Locally rebuilt no-feature control `dbf5f2dd` | 16 | None; base BTF identical to stock. |
+| Published r1 `bec85596` | 0 | No metadata exposed in this sample. |
+| Withheld CAKE rc1 `08855564` | 2 | Both: `libarc4` resolves `arc4_ctx` as `xfrm_policy_destroy_rcu`; `slhc` resolves `cstate` as `PER`. |
+
+A separate incremental A/B/A build fixed the patched source, output
+directory, signer, compiler, pahole, build user/host, build number and
+timestamp (including the temporary version object). Embedded configs
+differed only at `CONFIG_NET_SCH_CAKE`; all three matched the stock
+9,450-row export fingerprint. **Off / on / off** reproduced **0 / 2 / 0**
+readable entries, with the same two wrong names in the on build. The
+two off Images were not byte-identical, but their entire base BTF was
+(`d280a6ae4f774fe05133ed317cbe5461c7677595802ab3a31d30f104ba6b8a32`);
+on had base `88d5bf44f2f8808439a1140579ba003a862a26b9a4a19d74b81f7c9017a8de49`
+and 68 more type records. This isolates the change in **exposure** to
+the CAKE build toggle on this root baseline, not a defect in CAKE packet
+scheduling. It does not isolate KSUN versus SUSFS in the earlier r1 loss.
+
+**Release decision:** missing module type information can be a documented
+limitation on the experimental r1 for users who do not need it; incorrect
+information registered as usable is a blocker. The 16-module result does
+not certify the other system/vendor modules or Android BPF workloads.
+For short-term containment, investigate skipping registration of split
+metadata of unverified base provenance, while retaining vmlinux BTF,
+module loading/signature checks and an explicit diagnostic. Hiding sysfs
+alone is insufficient: the r37 module notifier allocates a BTF ID and
+registers the object before creating the sysfs entry. For full parity,
+resolve the unchanged module's old base and local IDs and strings against
+the stock reference, then remap onto structurally equivalent types in the
+actual kernel; reject ambiguous or changed layouts. Simply copying the
+stock table or appending new base types is not a fix for split-local IDs.
+Neither mitigation is implemented. Recheck semantic correctness (including
+member offsets and referenced types), BPF API visibility, stock module
+loads and representative Android workloads before promotion.
+
+## `.300` upgrade investigation and `r43` adaptation
+
+Flashing the `.202` AnyKernel3 package onto a `CPH2653_17.0.2.300(EX01)`
+(`CPH2653_11.H.10_3100_202612081708`) device boots, but Wi-Fi, Bluetooth,
+and mobile data all fail. Investigation on the live device and the matching
+`firmware/CPH2649IN_17.0.2.300_H.10` images established a single root cause:
+**module signing key rotation**, not a KMI/CRC break.
+
+- `.300` updates the GKI kernel and all 96 `system_dlkm` modules from Google
+  build `15863337` (`android15-6.6-2026-01_r37`, `c4127a25dcf3`) to build
+  `16683816` (`android15-6.6-2026-01_r43`, `cfe96e1b603c6dbc4e916e54e30ef4b984326e0a`).
+  The stock `.300` `boot.img` Image (`4b190249bd9845f134d081b255d5e9f1cb5056a5e08491034866a330cdc718fc`)
+  matches Google CI `16683816` byte-for-byte.
+- Checking the live device partitions against `firmware/CPH2649IN_17.0.2.300_H.10`
+  confirmed `system_dlkm.img` (`20ee07dc769b9e40b663c7ad1806e3166b21a074cf4088c06b6dab94c2a99faf`),
+  `vendor_dlkm.img` (`a85a6c6821b3d685bcac4c75e26bf5b0a5c57385c28ca03a2bea8e09913ea264`),
+  `vendor_boot.img` (`8855b965664cc27ebe125e9865207e48ac21fe6b6a6320a1850e0ad4d026a204`),
+  and `dtbo.img` (`66fca326401fee839da6f511ab86ab09ad30efc2aa65e9d1dadc42d1d7b427cd`,
+  still setting `HMBIRD_OGKI`) match the phone's `_b` slot byte-for-byte.
+- Comparing all 9,103 exported kernel CRCs from the running `.202` `boot_b`
+  against `.300` modules showed **0 CRC mismatches and 0 missing symbols** across
+  all 96 `system_dlkm` modules and **0 CRC mismatches** across all 467
+  `vendor_dlkm` modules.
+- Under `CONFIG_MODULE_SIG_PROTECT=y`, the `.202` kernel only trusts the `r37`
+  signer (serial `5A358FA1E4039F06B44982CE80BFE689F8B77239`, DER SHA-256
+  `35378257571909317a22f1a71edd672034b86e877874699cea1d317205353d6e`).
+  The `.300` `system_dlkm` modules are signed with the new `r43` key
+  (serial `01E70AC151426BD8BB94A2DEFCA5D68F4EF923CA`, SKI
+  `CD:12:B3:4F:48:7B:21:64:CD:17:43:14:B8:C6:D1:16:64:5E:4C:BC`, DER SHA-256
+  `dcbd74f43c4c9847651f2939bd4f3613ef43277a149e645d08502e8977642846`).
+  Unsigned `vendor_dlkm` modules still loaded so the device booted, while
+  `system_dlkm` stayed at **0 / 96 loaded**:
+  - **Wi-Fi**: missing `rfkill.ko` and `libarc4.ko` blocked `cfg80211.ko` /
+    `mac80211.ko` and caused `qca_cld3_peach_v2.ko` unknown-symbol failures
+    (`CMD_STA_START_FAILURE` / `WifiNative Failure`).
+  - **Bluetooth**: missing `rfkill.ko`, `bluetooth.ko`, `btqca.ko`, `btbcm.ko`,
+    `hci_uart.ko`, `hidp.ko`, and `rfcomm.ko` blocked `btpower.ko`,
+    `btfm_slim_codec.ko`, and `bt_fm_swr.ko` (repeated Bluetooth crashes and
+    `audiohalservice.qti` restarts).
+  - **Mobile data**: missing `tipc.ko` prevented `AF_TIPC` IPC between `nicmd`
+    and `qcrilNrd` (`Nicm::EventTIPCMessenger` / `RequestTIPCMessenger`), so
+    DSI initialization never completed and `SETUP_DATA_CALL` returned
+    `OEM_DCFAILCAUSE_4 (0x1004)` with `rmnet_data*` left `DOWN`.
+
+**Differences from `r37` (`15863337`) to `r43` (`16683816`):**
+
+- **IKCONFIG**: only one addition, `CONFIG_ARM64_ERRATUM_4118414=y`.
+- **Exports**: `9,097 -> 9,115` (`9,468` `Module.symvers` rows, sorted SHA-256
+  `ab67374169d595cdcbe9591ee618d66f2458432b866f97d05568bd18a2958bae`).
+  Zero removed symbols and zero CRC/export-type changes; 18 Android vendor
+  hooks were added, none of which are referenced by `.300` `vendor_boot.img`
+  or `vendor_dlkm.img`.
+- **Manifest**: `experimental/oos17-6.6.118/manifest_16683816.xml` (SHA-256
+  `891bc20b7ce93a6bba45b1ab14de96e1e3b242d67a4f36f7d7f429a7dc941025`); only
+  `common` (`cfe96e1b603c6dbc4e916e54e30ef4b984326e0a`) and `build/kernel`
+  (`a4049bc9debc1f1aa10f5846911d2c8d655be8ee`) changed relative to
+  `manifest_15863337.xml` (kept for reference).
+- **Dual-signer policy and CI update**:
+  `experimental/oos17-6.6.118/gki-module-signer.pem` now embeds both public
+  certificates (`r43` first, `r37` second) so a single `r43`-based kernel
+  keeps `CONFIG_MODULE_SIG_PROTECT=y` while accepting both `.300` and `.202`
+  signed `system_dlkm` modules. Linux 6.6 `certs/extract-cert.c` loops over
+  multiple PEM certificates in one file. `verify.py`, `apply-*.sh`,
+  `pack-ak3.sh`, `qemu/`, `.github/workflows/oos17-baseline.yml`, and the
+  OOS 17 unit tests are updated accordingly.
 
 ## Admission criteria
 

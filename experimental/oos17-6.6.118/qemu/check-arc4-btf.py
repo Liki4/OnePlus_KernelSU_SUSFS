@@ -1,4 +1,4 @@
-"""Check one known split-BTF reference in the *unchanged* .202 libarc4 module."""
+"""Check one known split-BTF reference in the *unchanged* .300 libarc4 module."""
 
 import argparse
 import hashlib
@@ -9,7 +9,7 @@ from pathlib import Path
 
 
 HEADER = struct.Struct("<HBB5I")
-ARC4 = "a42ec877940adac5065136eb9b121b426cff9f3ad103d790b62c4b20010136f3"
+ARC4 = "2e004642d7068ae31afb4318b41c121482b4dbd14b82e38aed2c4f9db54b5146"
 
 
 def sections(blob):
@@ -21,7 +21,7 @@ def sections(blob):
 
 
 def records(types):
-    # Payload sizes per BTF kind from r37 include/uapi/linux/btf.h.
+    # Payload sizes per BTF kind from r43 include/uapi/linux/btf.h.
     fixed = {1: 4, 3: 12, 14: 4, 17: 4}
     per_item = {4: 12, 5: 12, 6: 8, 13: 8, 15: 12, 19: 12}
     result = []
@@ -41,7 +41,7 @@ def records(types):
 def check(image, module):
     elf = module.read_bytes()
     if hashlib.sha256(elf).hexdigest() != ARC4:
-        raise ValueError("not the pinned stock .202 libarc4.ko")
+        raise ValueError("not the pinned stock .300 libarc4.ko")
     listing = subprocess.check_output(["readelf", "-SW", module], text=True)
     match = re.search(r"\]\s+\.BTF\s+PROGBITS\s+\w+\s+(\w+)\s+(\w+)", listing)
     if not match:
@@ -53,7 +53,7 @@ def check(image, module):
     binary = image.read_bytes()
     prefix = struct.pack("<HBBII", 0xEB9F, 1, 0, HEADER.size, 0)
     if binary.count(prefix) != 1:
-        raise ValueError("expected one embedded base BTF in this .202 Image")
+        raise ValueError("expected one embedded base BTF in this .300 Image")
     base_types, base_strings = sections(binary[binary.index(prefix):])
     base = records(base_types)
     combined = base_strings + strings

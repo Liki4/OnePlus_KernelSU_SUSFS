@@ -6,7 +6,7 @@ common=$(realpath "${1:?expected ACK common checkout}")
 profile=${2:?expected features, features-guard or features-bbr3}
 [[ $profile == features || $profile == features-bbr3 || $profile == features-guard ]]
 base=https://raw.githubusercontent.com/WildKernels/kernel_patches/70c394f16d82b0f85a4f07617630d82dde6d203c
-[[ $(git -C "$common" rev-parse HEAD) == c4127a25dcf3c8923daffa62632816f6acf0e135 ]]
+[[ $(git -C "$common" rev-parse HEAD) == cfe96e1b603c6dbc4e916e54e30ef4b984326e0a ]]
 git -C "$common" diff --quiet HEAD --
 
 tmp=$(mktemp -d)

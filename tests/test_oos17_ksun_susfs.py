@@ -2,6 +2,7 @@ import gzip
 import hashlib
 import importlib.util
 import os
+import re
 import ssl
 import struct
 import subprocess
@@ -50,16 +51,20 @@ def load_verify():
     return module
 
 
-def synthetic_image(config_text, release=b'6.6.118-android15-8-Liki4Kernel-4k'):
+def synthetic_image(config_text, release=b'6.6.118-android15-8-Liki4Kernel-4k', omit_cert_indices=()):
     pem = (TARGET / 'gki-module-signer.pem').read_text()
-    der = ssl.PEM_cert_to_DER_cert(pem)
-    body = bytearray(b'\0' * 4096)
+    blocks = re.findall(r'-----BEGIN CERTIFICATE-----.*?-----END CERTIFICATE-----', pem, re.S)
+    ders = [ssl.PEM_cert_to_DER_cert(block) for i, block in enumerate(blocks) if i not in omit_cert_indices]
+    body = bytearray(b'\0' * 8192)
     body[56:60] = b'ARMd'
     banner = b'Linux version ' + release + b' (builder@example) #1\n'
     body[256:256 + len(banner)] = banner
     blob = b'IKCFG_ST' + gzip.compress(config_text.encode()) + b'IKCFG_ED'
     body[1024:1024 + len(blob)] = blob
-    body[3072:3072 + len(der)] = der
+    pos = 3072
+    for der in ders:
+        body[pos:pos + len(der)] = der
+        pos += len(der)
     return bytes(body)
 
 
@@ -92,6 +97,16 @@ class VerifyKsunSusfsTest(unittest.TestCase):
 
     def test_valid_ksun_susfs_image_passes(self):
         self.run_verify(valid_config(self.verify_mod))
+
+    def test_missing_either_gki_signer_cert_fails(self):
+        for omit in ((0,), (1,)):
+            with self.subTest(omit_cert_indices=omit):
+                with tempfile.TemporaryDirectory() as td:
+                    image = Path(td) / 'Image'
+                    image.write_bytes(synthetic_image(valid_config(self.verify_mod), omit_cert_indices=omit))
+                    symvers = symvers_file(td, self.verify_mod)
+                    with self.assertRaisesRegex(ValueError, 'stock GKI public module certificate missing or changed'):
+                        self.verify_mod.verify(image, symvers, 'ksun-susfs', None)
 
     def test_baseline_rejects_kernelSU(self):
         config = '\n'.join(list(self.verify_mod.REQUIRED) + [
@@ -248,7 +263,9 @@ class PipelineStaticTest(unittest.TestCase):
         self.assertIn('ksun-susfs.fragment', text)
         self.assertIn('--profile "$PROFILE"', text)
         self.assertIn('pack-ak3.sh', text)
-        self.assertIn('Liki4Kernel_OP13_A17_202_android15-6.6.118_KSUN_33355_SuSFS_v2.4.0.zip', text)
+        self.assertIn('manifest_16683816.xml', text)
+        self.assertIn('cfe96e1b603c6dbc4e916e54e30ef4b984326e0a', text)
+        self.assertIn('Liki4Kernel_OP13_A17_300_android15-6.6.118_KSUN_33355_SuSFS_v2.4.0.zip', text)
 
     def test_cake_is_diagnostic_and_not_routed_to_zip_or_feature_patches(self):
         text = (REPO / '.github/workflows/oos17-baseline.yml').read_text()
@@ -283,7 +300,7 @@ class PipelineStaticTest(unittest.TestCase):
         self.assertIn('{smoke|btf|ksun|cake}', run)
         self.assertIn('OP13-KSUN-SUSFS-PASSED', run)
         self.assertIn('e1e9dce98430c5c6f231f7094a8c7f4ecaf50948', ak3)
-        self.assertIn('OP13-6.6.118_A17_202.txt', ak3)
+        self.assertIn('OP13-6.6.118_A17_300.txt', ak3)
         self.assertIn('zipfile', ak3)
 
 

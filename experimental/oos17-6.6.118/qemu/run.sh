@@ -11,7 +11,7 @@ modules=$(realpath "$3")
 log=$(realpath -m "$4")
 [[ ! -e "$log" && ! -L "$log" ]] || { echo "Refusing to overwrite $log" >&2; exit 1; }
 src=$(cd "$(dirname "$0")" && pwd)
-ack=$(realpath "${ACK_SRC:?set ACK_SRC to the r37 common checkout}")
+ack=$(realpath "${ACK_SRC:?set ACK_SRC to the r43 common checkout}")
 out=$(realpath "${ACK_OUT:?set ACK_OUT to the prepared arm64 Kbuild output}")
 clang=$(command -v "${CLANG:-clang}")
 qemu=$(command -v "${QEMU:-qemu-system-aarch64}")

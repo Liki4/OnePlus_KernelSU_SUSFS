@@ -40,16 +40,16 @@ cp -a "$tmp/ak3src"/. "$tmp/pkg/"
 rm -rf "$tmp/pkg/.git" "$tmp/pkg/.github" "$tmp/pkg/.gitignore" "$tmp/pkg/.gitattributes" "$tmp/pkg/README.md"
 find "$tmp/pkg" -type f \( -name 'Image' -o -name '*.txt' \) -delete
 cp "$image" "$tmp/pkg/Image"
-cat > "$tmp/pkg/OP13-6.6.118_A17_202.txt" <<'INFO'
+cat > "$tmp/pkg/OP13-6.6.118_A17_300.txt" <<'INFO'
 device=OnePlus 13 CPH2653
-os=OxygenOS 17.0.1.202
+os=OxygenOS 17.0.2.300 (compatible with 17.0.1.202)
 kernel=6.6.118-android15-8
 ksu_type=KSUN
 ksu_version=33355
 susfs_version=v2.4.0
 INFO
 if [[ $profile == ksun-susfs-cake ]]; then
-  printf '%s\n' 'profile=ksun-susfs-cake' >> "$tmp/pkg/OP13-6.6.118_A17_202.txt"
+  printf '%s\n' 'profile=ksun-susfs-cake' >> "$tmp/pkg/OP13-6.6.118_A17_300.txt"
 fi
 
 python3 - "$tmp/pkg/anykernel.sh" "$profile" <<'PY'
@@ -59,7 +59,7 @@ from pathlib import Path
 path = Path(sys.argv[1])
 profile = sys.argv[2]
 text = path.read_text()
-kernel_string = 'Liki4Kernel OP13 OOS 17 (.202) KSUN 33355 + SUSFS v2.4.0'
+kernel_string = 'Liki4Kernel OP13 OOS 17 (.300/.202) KSUN 33355 + SUSFS v2.4.0'
 if profile == 'ksun-susfs-cake':
     kernel_string += ' + CAKE (rc1)'
 values = {

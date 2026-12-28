@@ -1,0 +1,2 @@
+# Experimental OGKI-only #11; does not enable dispatch at boot.
+CONFIG_HMBIRD_SCHED=y

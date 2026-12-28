@@ -1,0 +1,74 @@
+name: OOS17 AK3 release
+
+on:
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish the v2.4.0-r5 release after a successful build
+        type: boolean
+        default: false
+  workflow_call:
+    inputs:
+      publish:
+        description: Publish the v2.4.0-r5 release after a successful build
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    container:
+      image: debian@sha256:ab3b3c8c5159eebfca4376430132d53c4d425f869c765ecbe47177a030da575d
+    steps:
+      - name: Install build dependencies
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends \
+            git ca-certificates curl bc flex bison make gcc g++ \
+            libelf-dev libssl-dev libzstd-dev zlib1g-dev libxml2 liblzma5 \
+            pahole=1.30-1 cpio rsync unzip xz-utils python3 patch file kmod \
+            openssl binutils
+      - name: Checkout
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Build r6 AK3 zip
+        run: |
+          bash experimental/oos17-6.6.118/build-release-ak3.sh \
+            "$RUNNER_TEMP/r6-work" "$RUNNER_TEMP/r6-dist"
+      - name: Upload AK3 zip
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: oos17-r6-ak3
+          path: ${{ runner.temp }}/r6-dist/*.zip
+          if-no-files-found: error
+          compression-level: 0
+
+  release:
+    runs-on: ubuntu-24.04
+    needs: build
+    if: inputs.publish && github.ref == 'refs/heads/main'
+    permissions:
+      contents: write
+    concurrency:
+      group: oos17-ak3-publication
+      cancel-in-progress: false
+    steps:
+      - name: Checkout
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Download built AK3 zip
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: oos17-r6-ak3
+          path: ${{ runner.temp }}/ak3-release
+      - name: Publish v2.4.0-r5
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: bash scripts/release-oos17-ak3.sh "$RUNNER_TEMP/ak3-release"

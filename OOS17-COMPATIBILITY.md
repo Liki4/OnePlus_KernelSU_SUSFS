@@ -2,15 +2,14 @@
 
 **Verdict: do not reuse the A16 ZIP as an OOS 17 release.** Its installer
 accepts the stock boot version, but the reference system modules are not
-all ABI-compatible. The independent A17 baseline is experimental, not a
-supported flash target. The original three images were supplied as
+all ABI-compatible. For the active-slot r6 package, see the [verified .300 baseline](docs/2026-12-26-oos17-300-changelog.md). Earlier candidate instructions below are historical. The original three images were supplied as
 CPH2653_17.0.0.102; the `.202` findings below use a separate verified OTA.
 
 | Global OTA (CPH2653) | Evidence | Support |
 | --- | --- | --- |
 | `17.0.0.102(EX01)` | Stock boot, vendor boot and vendor DLKM inspected; Google build 15863337 matches the boot kernel byte for byte. | Experimental reference; no device boot test. |
 | `17.0.1.202(EX01)` | Verified all four images against the OTA manifest; the kernel matches `.102`. All 96 system modules match Google build 15863337 by name and SHA-256. | The tester reports KernelSU-Next and SUSFS v2.4.0 working on a physical phone with `ksun-susfs`. The separate `features-guard` profile is QEMU-tested only. |
-| `17.0.2.300(EX01)` | Inspected `firmware/CPH2649IN_17.0.2.300_H.10` (`system_dlkm`, `vendor_dlkm`, `vendor_boot`, `dtbo`); all four match the live `CPH2653_17.0.2.300(EX01)` `_b` partitions byte-for-byte. Boot kernel matches Google build 16683816 (`android15-6.6-2026-01_r43`, `cfe96e1b603c6dbc4e916e54e30ef4b984326e0a`) byte-for-byte. | Experimental CI target updated to build 16683816 with dual `r43` + `r37` public module signer trust; not yet CI-built or hardware-tested. |
+| `17.0.2.300(EX01)` | Inspected `firmware/CPH2649IN_17.0.2.300_H.10` (`system_dlkm`, `vendor_dlkm`, `vendor_boot`, `dtbo`); all four match the live `CPH2653_17.0.2.300(EX01)` `_b` partitions byte-for-byte. Boot kernel matches Google build 16683816 (`android15-6.6-2026-01_r43`, `cfe96e1b603c6dbc4e916e54e30ef4b984326e0a`) byte-for-byte. | The local dual-signer r6 was verified on the phone; this result does not apply to subsequent CI builds. |
 
 For [`.202` GLO](https://community.oneplus.com/thread/2261370158842904579),
 the vendor update service identifies the target as `CPH2653_11.H.08_3080_202611130254`.
@@ -200,9 +199,14 @@ The [verifier](experimental/oos17-6.6.118/verify.py) checks selected effective
 config settings, the embedded public certificate and all 9,450 official
 `Module.symvers` rows, including provider, export class and namespace.
 `Image`, `kernel_aarch64_Module.symvers`, the effective `kernel.config`
-and checksums are uploaded only after those checks pass. Only `ksun-susfs`
+and checksums are uploaded only after those checks pass. The `ksun-susfs` family
 also uploads an AnyKernel3 ZIP. The workflow does not upload a repacked
 `boot.img` or publish a GitHub Release.
+CI rebuilds are not the preserved phone-test packages. Identify the original
+r4 ZIP and boot image using the [off](docs/OOS17-R4-RC1.SHA256SUMS) or
+[on](docs/OOS17-R4-USERNS.SHA256SUMS) manifest. The shared KSUN build
+script now uses the corrected Manager tag; for the original pre-tagfix r3
+build and its verifier, use commit `3b80b72`, not a new r3 workflow run.
 Passing this gate is a prerequisite for adapting patches, not proof of boot.
 
 Choose `baseline` to retain stock functionality, or `features` for the
@@ -396,13 +400,12 @@ and `tls`) through `finit_module` with `flags=0`, and passed live
 `v2.4.0`, variant `GKI`, `CONFIG_KSU_SUSFS_SUS_PATH=1`,
 `CONFIG_KSU_SUSFS_PRIORITY_UID_FILTER=1`, and `OP13-KSUN-SUSFS-PASSED`.
 
-**Device report.** The tester reports that KernelSU-Next and SUSFS v2.4.0
-work on both OOS 16 `.600` and OOS 17 `.202` with their respective kernels.
-This confirms a boot and the root stack on `.202`; it is not a test of a
-subsequent CI rebuild. On `.202` r1 the tester also confirmed Wi-Fi,
-mobile data, Bluetooth, storage, SELinux enforcing and root isolation.
-The installed image digest, installer used and on-device module BTF
-were not reported. These results do not transfer to a new candidate.
+**Device reports.** The tester initially reported KernelSU-Next and SUSFS v2.4.0
+working on OOS 16 `.600` and OOS 17 `.202` with their respective kernels.
+The tester subsequently confirmed Wi-Fi, mobile data, Bluetooth, storage,
+enforcing SELinux and root isolation on `.202` r1. These observations do not
+identify the installed image digest or validate a subsequent CI rebuild.
+For the later r4 phone baseline, see the [feature matrix](OOS17-FEATURE-MATRIX.md).
 
 The [`.202` r1 prerelease](https://github.com/Liki4/OnePlus_KernelSU_SUSFS/releases/tag/oos17-17.0.1.202-r1)
 publishes the local ZIP and boot image listed above, not the binaries from
@@ -437,7 +440,9 @@ relocated it to the new page-aligned kernel end `37199872`, and updated
 By contrast, `pack-boot.py` strips all stale AVB markers for standalone
 `fastboot`/`dd` recovery images.
 
-#### Pre-reboot inactive-slot flashing, verification and recovery
+#### Historical r1 only: pre-reboot inactive-slot flashing, verification and recovery
+
+**Not for r6:** the dual-signer r6 AK3 refuses inactive slots and OTA postinstall.
 
 This runbook is for a rooted OOS 16 `.600` installation with the `.202`
 OTA already present on the inactive slot. It is not evidence that the
@@ -475,7 +480,38 @@ profile has booted on hardware.
    or use `fastboot set_active <old_slot>` if the prior `.600` slot is
    intact and still bootable.
 
-### CAKE-only rc1: diagnostic, withheld from flashing
+### PIE-only candidate (local rc1)
+
+`ksun-susfs-pie` starts at `.202` r1 (`cc62fe4`). The only newly enabled
+option in the embedded config is `CONFIG_NET_SCH_PIE=y`. FQ-PIE becomes
+visible to Kconfig but stays disabled; CAKE stays disabled. TCP still
+defaults to CUBIC. No device startup scripts or network defaults changed.
+
+In a NIC-less arm64 QEMU guest, `qemu/run.sh pie` explicitly attaches
+`pie` to loopback. The published r1 Image rejected the attach (`ENOENT`).
+On the candidate, eight numbered UDP datagrams were delivered in order;
+the selected queue counted eight packets / 368 bytes and PIE's
+`tc_pie_xstats.packets_in` advanced from 0 to 8. Both guests initially
+reported `pfifo_fast`. This establishes that the queue is selectable
+and used, not that it improves latency or throughput on a phone.
+
+`qemu/run.sh ksun` passed on that same Image: four original `.202`
+modules loaded without force and SUSFS reported `v2.4.0` / `GKI`.
+The stock GKI signer check passed and all 9,450 export rows were
+byte-identical to Google's table. The AK3 ZIP, standalone boot image
+and actual arm64 magiskboot repack all contain that same kernel.
+
+| PIE rc1 local artifact | SHA-256 |
+| --- | --- |
+| Image | `8d0ee7b2c77767d9cd6d98f3e03f5117fb73af5b6840cce07f783d3c01c44a51` |
+| AK3 (`_PIE_rc1.zip`) | `2fec4e2a5e430bc876f1b6d64c01a1018bf724f38bfe9c692cb9353f411a7b07` |
+| Standalone boot (`_PIE_rc1_boot.img`) | `e426f1cad1c486dd97e207f6972612ddfb7bed4c6d15ee82f7b11f33614b5048` |
+
+Local only: no remote CI or `.202` hardware result for this candidate.
+Keep r1 available for recovery. FQ-PIE can now be tested separately
+against this PIE-only control, since its Kconfig option depends on PIE.
+
+### Historical .202 CAKE-only rc1: diagnostic, withheld from flashing
 
 `ksun-susfs-cake` reuses the r1 kernel sources. Its only effective local
 config change is `CONFIG_NET_SCH_CAKE=y`. Its Image SHA-256 is
@@ -575,7 +611,7 @@ loads and representative Android workloads before promotion.
 Flashing the `.202` AnyKernel3 package onto a `CPH2653_17.0.2.300(EX01)`
 (`CPH2653_11.H.10_3100_202612081708`) device boots, but Wi-Fi, Bluetooth,
 and mobile data all fail. Investigation on the live device and the matching
-`firmware/CPH2649IN_17.0.2.300_H.10` images established a single root cause:
+`firmware/CPH2649IN_17.0.2.300_H.10` images identified the module loading failure:
 **module signing key rotation**, not a KMI/CRC break.
 
 - `.300` updates the GKI kernel and all 96 `system_dlkm` modules from Google
@@ -589,7 +625,7 @@ and mobile data all fail. Investigation on the live device and the matching
   `vendor_boot.img` (`8855b965664cc27ebe125e9865207e48ac21fe6b6a6320a1850e0ad4d026a204`),
   and `dtbo.img` (`66fca326401fee839da6f511ab86ab09ad30efc2aa65e9d1dadc42d1d7b427cd`,
   still setting `HMBIRD_OGKI`) match the phone's `_b` slot byte-for-byte.
-- Comparing all 9,103 exported kernel CRCs from the running `.202` `boot_b`
+- Comparing all 9,104 exported kernel CRCs from the running `.202` `boot_b`
   against `.300` modules showed **0 CRC mismatches and 0 missing symbols** across
   all 96 `system_dlkm` modules and **0 CRC mismatches** across all 467
   `vendor_dlkm` modules.
@@ -609,15 +645,16 @@ and mobile data all fail. Investigation on the live device and the matching
     `hci_uart.ko`, `hidp.ko`, and `rfcomm.ko` blocked `btpower.ko`,
     `btfm_slim_codec.ko`, and `bt_fm_swr.ko` (repeated Bluetooth crashes and
     `audiohalservice.qti` restarts).
-  - **Mobile data**: missing `tipc.ko` prevented `AF_TIPC` IPC between `nicmd`
-    and `qcrilNrd` (`Nicm::EventTIPCMessenger` / `RequestTIPCMessenger`), so
-    DSI initialization never completed and `SETUP_DATA_CALL` returned
+  - **Mobile data**: the old Image failed the `AF_TIPC` socket probe. Both
+    `nicmd` and `qcrilNrd` use libraries containing TIPC messengers, making
+    the missing `tipc.ko` a plausible cause. `SETUP_DATA_CALL` returned
     `OEM_DCFAILCAUSE_4 (0x1004)` with `rmnet_data*` left `DOWN`.
+    Both TIPC and LTE recovered, but this does not isolate the cause of the modem error.
 
 **Differences from `r37` (`15863337`) to `r43` (`16683816`):**
 
 - **IKCONFIG**: only one addition, `CONFIG_ARM64_ERRATUM_4118414=y`.
-- **Exports**: `9,097 -> 9,115` (`9,468` `Module.symvers` rows, sorted SHA-256
+- **Exports**: `9,098 -> 9,116` (`9,468` `Module.symvers` rows, sorted SHA-256
   `ab67374169d595cdcbe9591ee618d66f2458432b866f97d05568bd18a2958bae`).
   Zero removed symbols and zero CRC/export-type changes; 18 Android vendor
   hooks were added, none of which are referenced by `.300` `vendor_boot.img`

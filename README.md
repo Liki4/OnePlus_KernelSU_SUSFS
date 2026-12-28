@@ -1,6 +1,6 @@
 # Liki4Kernel
 
-Liki4Kernel (`Liki4/OnePlus_KernelSU_SUSFS`) is an automated custom kernel build pipeline for the **OnePlus 13 running OxygenOS** (OOS 15 and OOS 16). It builds KernelSU/KernelSU-Next kernels with SUSFS and a curated set of performance, networking, security, and compatibility patches.
+Liki4Kernel (`Liki4/OnePlus_KernelSU_SUSFS`) is an automated custom kernel build pipeline for the **OnePlus 13 running OxygenOS** (OOS 15, OOS 16 and experimentally OOS 17). It builds KernelSU/KernelSU-Next kernels with SUSFS and a curated set of performance, networking, security, and compatibility patches.
 
 ## Supported targets
 
@@ -14,14 +14,41 @@ Every target is pinned to an exact kernel version and exact OnePlusOSS commit SH
 | `OP13-CPH-6.6.56` | OOS 15 global | 6.6.56 | `cec4a1056a32` | `de0016ff6d2b` | `oneplus_13_global_6.6.56_v.xml` |
 | `OP13-6.6.30` | OOS 15 | 6.6.30 | `f9c1a38fe1bf` | `1fdb1a2da147` | `oneplus_13_6.6.30_v.xml` |
 
-Only the five pinned configurations above are published as stable releases. The OP13 GLO
-17.0.0.102 and 17.0.1.202 stock kernels share the same GKI pin.
+The normal A15/A16 release matrix covers the five targets above.
+
+### OOS 17: CPH2653 EX01
+
+The [final r6 baseline](docs/2026-12-26-oos17-300-changelog.md) is the exact
+`A17_300_202` AK3 tested on `17.0.2.300(EX01)`. It retains the `r6-rc1`
+filename for traceability. It uses GKI r43 with the r43 and r37 public module
+signers, Clang 20, ThinLTO, Oryon tuning and BBRv3 by default. Both `.300`
+and `.202` passed the 52-module guest checks; only `.300` was phone-tested
+with this ZIP. Use Kernel Flasher on the **active slot** of the matching
+running firmware. A `.202`-only AK3 is **not** suitable for `.300`.
+
+The OP13 GLO 17.0.0.102 and 17.0.1.202 stock kernels share the same GKI pin.
 The separate OOS 17 workflow offers experimental `baseline`, `features`,
-`features-guard`, `ksun-susfs`, and the diagnostic `ksun-susfs-cake` and
-`features-bbr3` profiles. The CAKE candidate is withheld because it exposes
-incorrect module BTF. Only `ksun-susfs` has a separate [experimental `.202` prerelease](https://github.com/Liki4/OnePlus_KernelSU_SUSFS/releases/tag/oos17-17.0.1.202-r1);
-it is not part of the A15/A16 release matrix. See [OOS 17 compatibility](OOS17-COMPATIBILITY.md)
-for the patch list, verified module interfaces and outstanding checks.
+`features-guard`, `ksun-susfs`, `ksun-susfs-cake` (diagnostic only), `ksun-susfs-pie`, `ksun-susfs-fq-pie`,
+`ksun-susfs-tmpfs`, `ksun-susfs-r2-rc1`, `ksun-susfs-r3-rc1`, `ksun-susfs-r4-rc1`, `ksun-susfs-r4-rc1-userns`, `ksun-susfs-r2-ttl-hl`,
+`ksun-susfs-r2-ipset`, `ksun-susfs-r2-nat6`, and an isolated `features-bbr3` diagnostic profile.
+The `.202` [root-only r1 prerelease](https://github.com/Liki4/OnePlus_KernelSU_SUSFS/releases/tag/oos17-17.0.1.202-r1)
+is separate from the A15/A16 release matrix. The local `.202 r3-rc1-tagfix1`
+phone build combines the three optional qdiscs, tmpfs xattrs/ACLs, TTL/HL
+rewrite, IP sets and IPv6 NAT. See the [current feature matrix](OOS17-FEATURE-MATRIX.md)
+for device versus QEMU evidence, the NTSync experiment and the stock-module BTF
+limitation, or the [r3 test/rollback guide](docs/OOS17-R3-RC1-FLASH.md) for the local package.
+The separate [r4 device-test guide](docs/OOS17-R4-RC1-FLASH.md) covers NTSync,
+Baseband Guard, default-off SDP charging and Droidspaces. The USER_NS-enabled r4 has a matching phone baseline; tagfix1 remains a tested rollback.
+For the USER_NS-enabled r4 sibling and how to return to the off build,
+see the [USER_NS on/off guide](docs/OOS17-R4-USERNS-TEST.md).
+The local [`.202` r5 candidate guide](docs/OOS17-R5-RC1-TEST.md) covers r4 USER_NS
+plus a default-off OGKI HMBIRD provider, opt-in BBRv3 and the MLGO trial.
+The [r5 phone report](oos17-r5-report.txt) matches the [package checksums](docs/OOS17-R5-RC1.SHA256SUMS): Android booted, BBRv3 was available with CUBIC still default, and the OGKI scheduler control was off at collection. See the [feature matrix](OOS17-FEATURE-MATRIX.md) for the distinction between device observations and guest tests, and the [build pressure report](docs/OOS17-R5-BUILD-PRESSURE.md) for host measurements.
+
+The hosted [`oos17-ak3-release` workflow](.github/workflows/oos17-ak3-release.yml)
+(manual `workflow_dispatch` or `workflow_call`, `publish` defaulting to false)
+builds one `.300/.202` **AK3-only snapshot** zip on GitHub-hosted runners: no boot
+image, APK or checksum assets, and no A15/A16 rebuilds. Publication is separate: the release helper refuses to overwrite an existing tag or release. A successful run checks the embedded configuration, module exports and packaged kernel; it makes no runtime, phone or performance claims.
 
 ## Pinning policy
 
@@ -36,7 +63,7 @@ Future OnePlus kernel updates are added as **new pinned entries** rather than mo
 
 KernelSU-Next release discovery is dynamic only while a workflow run is planned: the upstream monitor resolves the latest published stable upstream release once, then passes that concrete tag and expected commit SHA into the build. The build itself uses only the immutable 40-character commit SHA; it never consumes `dev`, another moving branch, or a prerelease, and it fails if the release tag no longer points at the monitored snapshot. Classic KernelSU remains available as the alternative KSU option.
 
-For KernelSU-Next releases, both official Manager APKs (standard and spoofed) are downloaded from the same upstream release and checked against their published SHA-256 digests. As of 2026-12-02, the verified stable release is `v3.4.2`, manager version code `33355`, commit `4c706b5938665866ebe16944a481a7b91e3396af`. This policy is not retroactive to the already published `r1` release. OxygenOS 17 is not enabled as a KernelSU-Next stable release target.
+For KernelSU-Next releases, both official Manager APKs (standard and spoofed) are downloaded from the same upstream release and checked against their published SHA-256 digests. As of 2026-12-02, the verified stable release is `v3.4.2`, manager version code `33355`, commit `4c706b5938665866ebe16944a481a7b91e3396af`. This policy is not retroactive to the already published `r1` release. The OOS 17 AK3 snapshot uses its pinned KernelSU-Next release rather than the rolling A15/A16 upstream monitor.
 
 **OOS 15/16 compatibility target:** pair KernelSU-Next `33355` with
 upstream SUSFS `v2.4.0`, pinned to immutable commit

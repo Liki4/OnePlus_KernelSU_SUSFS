@@ -49,11 +49,12 @@ if find "$tmp/ksun/kernel" -name '*.rej' -print -quit | grep -q .; then
   exit 1
 fi
 
-# The copied tree has no .git metadata. Pin both the module Makefile marker and
-# the in-Kbuild fallback so -DKSU_VERSION is always 33355 under Kleaf/Kbuild.
+# The archive has no Git metadata. Pin both values returned to Manager.
 sed -i 's/DKSU_VERSION=11998/DKSU_VERSION=33355/' "$tmp/ksun/kernel/Makefile"
 sed -i 's/^KSU_VERSION_FALLBACK := .*/KSU_VERSION_FALLBACK := 33355/' "$tmp/ksun/kernel/Kbuild"
 grep -qxF 'KSU_VERSION_FALLBACK := 33355' "$tmp/ksun/kernel/Kbuild"
+sed -i 's/^KSU_VERSION_TAG_FALLBACK := v0\.0\.1$/KSU_VERSION_TAG_FALLBACK := v3.4.2/' "$tmp/ksun/kernel/Kbuild"
+grep -qxF 'KSU_VERSION_TAG_FALLBACK := v3.4.2' "$tmp/ksun/kernel/Kbuild"
 
 # kernel/include/uapi is a symlink to ../../uapi in the upstream archive.  Copy
 # the real headers in its place because only kernel/ is installed in-tree and

@@ -1,5 +1,5 @@
 {
-  "checked_at": "2026-12-31 00:05:09 UTC",
+  "checked_at": "2026-12-31 12:03:33 UTC",
   "repository": "Liki4/OnePlus_KernelSU_SUSFS",
   "upstreams": {
     "baseband_guard": {
@@ -53,7 +53,7 @@
     },
     "susfs_gki_android15_6_6": {
       "category": "patch",
-      "sha": "aa6ebdc5fc46559de160561f25f4b0be6e8c465d",
+      "sha": "51df29b77b40581f823d322bb3948260049b9060",
       "source": "simonpunk/susfs4ksu@gki-android15-6.6",
       "status": "changed",
       "version": "v2.4.0"
@@ -62,7 +62,7 @@
       "category": "patch",
       "sha": "1a078026cad1df8d7fa958272821d969257ccfbe",
       "source": "WildKernels/kernel_patches@main",
-      "status": "changed",
+      "status": "unchanged",
       "version": "main"
     }
   }

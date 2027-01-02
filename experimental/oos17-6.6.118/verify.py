@@ -237,12 +237,9 @@ def verify(image, symvers, profile="baseline", config_out=None):
     fingerprint = hashlib.sha256(b"\n".join(sorted(lines)) + b"\n").hexdigest()
     if fingerprint != SYMVERS:
         raise ValueError(f"export table differs from build 16683816 ({fingerprint})")
-    if profile in (R3, R4) and b'v3.4.2\0' not in binary:
-        if display_profile in (R5, R6, R7):
-            raise ValueError(f'missing KSUN v3.4.2 release tag in {display_profile} Image')
-        if profile == R4:
-            raise ValueError('missing KSUN v3.4.2 release tag in r4 Image')
-        raise ValueError('missing KSUN v3.4.2 release tag in r3 Image')
+    if profile in ROOT_PROFILES and b'v3.5.0\0' not in binary:
+        label = {R3: 'r3', R4: 'r4'}.get(display_profile, display_profile)
+        raise ValueError(f'missing KSUN v3.5.0 release tag in {label} Image')
     if config_out is not None:
         config_out.write_text(config)
     if userns:

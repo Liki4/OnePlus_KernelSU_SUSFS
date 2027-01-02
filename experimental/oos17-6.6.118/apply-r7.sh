@@ -7,7 +7,7 @@ rev=8a39172af1c1f96d93f41c865cd0ff1ab7e762f2
 base="https://raw.githubusercontent.com/WildKernels/kernel_patches/$rev/common"
 [[ $(git -C "$s" rev-parse HEAD) == cfe96e1b603c6dbc4e916e54e30ef4b984326e0a ]]
 [[ ! -e $s/block/adios.c && ! -L $s/block/adios.c ]]
-grep -qx 'KSU_VERSION_FALLBACK := 33355' "$s/drivers/kernelsu/Kbuild"
+grep -qx 'KSU_VERSION_FALLBACK := 33808' "$s/drivers/kernelsu/Kbuild"
 grep -q '^#if defined(CONFIG_CC_HAS_COUNTED_BY) && !defined(__GENKSYMS__)' "$s/include/linux/compiler_types.h"
 work=$(mktemp -d)
 trap 'rm -r -- "$work"' EXIT

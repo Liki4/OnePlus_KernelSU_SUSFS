@@ -119,6 +119,8 @@ chmod +x "$work/target-ld"
 
 k=(make -C "$s" O="$out" ARCH=arm64 LLVM=1 LLVM_IAS=1 LD="$work/target-ld" -j5)
 "${k[@]}" olddefconfig
+# KSUN 33808 checks for generated UAPI headers when Kbuild is parsed.
+"${k[@]}" headers
 "${k[@]}" Image modules
 
 # --- verification gates ---
@@ -128,7 +130,7 @@ python3 "$T/verify.py" "$out/arch/arm64/boot/Image" "$out/Module.symvers" --prof
 grep -Fq -- '-mtune=oryon-1' "$out/kernel/sched/.fair.o.cmd" || { echo "oryon tuning flag missing in .fair.o.cmd" >&2; exit 1; }
 
 # --- pack exactly one AK3 zip into the fresh dist dir ---
-zip=$dist/Liki4Kernel_OP13_A17_300_202_android15-6.6.118_KSUN_33355_SuSFS_v2.4.0_r7-rc1.zip
+zip=$dist/Liki4Kernel_OP13_A17_300_202_android15-6.6.118_KSUN_33808_SuSFS_v2.4.0_r7-rc1.zip
 if [[ $version == r6 ]]; then zip=${zip%_r7-rc1.zip}_r6-rc1.zip; fi
 bash "$T/pack-ak3.sh" "$out/arch/arm64/boot/Image" "$zip" "$profile"
 unzip -p "$zip" Image | cmp - "$out/arch/arm64/boot/Image"

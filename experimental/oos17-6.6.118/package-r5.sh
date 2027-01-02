@@ -65,7 +65,7 @@ install -m 755 -- "$e/transport/r5-tcp" "$stage/r5-tcp"
 cp -- "$here/../../docs/OOS17-R5-RC1-TEST.md" "$here/test-r5.sh" "$stage"
 cat -- "$here/adb-baseline.sh" "$here/adb-r5-extra.sh" > "$stage/adb-r5-report.sh"
 
-base=Liki4Kernel_OP13_A17_202_android15-6.6.118_KSUN_33355_SuSFS_v2.4.0_r5-rc1
+base=Liki4Kernel_OP13_A17_202_android15-6.6.118_KSUN_33808_SuSFS_v2.4.0_r5-rc1
 boot=$stage/${base}_boot.img
 zip=$stage/$base.zip
 python3 "$here/pack-boot.py" "$stock" "$stage/Image" "$boot"

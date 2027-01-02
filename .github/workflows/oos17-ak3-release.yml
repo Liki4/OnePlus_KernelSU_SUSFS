@@ -3,14 +3,22 @@ name: OOS17 AK3 release
 on:
   workflow_dispatch:
     inputs:
+      build_all:
+        description: Build all six AK3 packages instead of only OOS 17
+        type: boolean
+        default: false
       publish:
-        description: Publish the v2.4.0-r5 release after a successful build
+        description: Build and publish all six KSUN v3.5.0 (33808) packages
         type: boolean
         default: false
   workflow_call:
     inputs:
+      build_all:
+        description: Build all six AK3 packages instead of only OOS 17
+        type: boolean
+        default: false
       publish:
-        description: Publish the v2.4.0-r5 release after a successful build
+        description: Build and publish all six KSUN v3.5.0 (33808) packages
         type: boolean
         default: false
 
@@ -48,9 +56,57 @@ jobs:
           if-no-files-found: error
           compression-level: 0
 
+  # Use the same build action as the rolling matrix, but pin the snapshot and
+  # keep these jobs read-only. No release from another run is an input.
+  build-matrix:
+    if: inputs.build_all || inputs.publish
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        config:
+          - configs/a15/OP13-6.6.30.json
+          - configs/a15/OP13-CPH-6.6.56.json
+          - configs/a15/OP13-CPH-6.6.89.json
+          - configs/a16/OP13-6.6.89.json
+          - configs/a16/OP13-6.6.118.json
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Prepare build inputs
+        id: config
+        run: |
+          sudo apt-get -o Acquire::Retries=3 update -qq
+          sudo apt-get install -y --no-install-recommends \
+            git curl ca-certificates build-essential clang lld flex bison libelf-dev libssl-dev \
+            libncurses-dev zlib1g-dev liblz4-tool libxml2-utils rsync unzip dwarves file \
+            python3 ccache jq bc dos2unix kmod libdw-dev elfutils pigz
+          config=$(jq -ce . '${{ matrix.config }}')
+          echo "json=$config" >> "$GITHUB_OUTPUT"
+          mkdir -p "$GITHUB_WORKSPACE/.ccache"
+          echo "CCACHE_DIR=$GITHUB_WORKSPACE/.ccache" >> "$GITHUB_ENV"
+          echo "CCACHE_BASEDIR=$GITHUB_WORKSPACE" >> "$GITHUB_ENV"
+          echo "CCACHE_MAXSIZE=12G" >> "$GITHUB_ENV"
+          echo "CCACHE_LOGFILE=$GITHUB_WORKSPACE/ccache.log" >> "$GITHUB_ENV"
+      - name: Build pinned KSUN AK3
+        id: kernel
+        uses: ./.github/actions/build-kernel
+        with:
+          op_config_json: ${{ steps.config.outputs.json }}
+          ksu_type: KSUN
+          ksu_branch_or_hash: 11c5ff88ed5da6dde1ffef055335352a37c36ae6
+          susfs_commit_hash_or_branch: 27dd26e169d1ccec7b4d48bb2d157aaa90bb18a5
+          clean: true
+          github_token: ${{ github.token }}
+      - name: Verify snapshot versions
+        run: |
+          test '${{ steps.kernel.outputs.ksu_version }}' = 33808
+          test '${{ steps.kernel.outputs.susfs_version }}' = v2.4.0
+
   release:
     runs-on: ubuntu-24.04
-    needs: build
+    needs: [build, build-matrix]
     if: inputs.publish && github.ref == 'refs/heads/main'
     permissions:
       contents: write
@@ -67,7 +123,14 @@ jobs:
         with:
           name: oos17-r7-ak3
           path: ${{ runner.temp }}/ak3-release
-      - name: Publish v2.4.0-r5
+      - name: Download this run's five raw OOS 15/16 ZIPs
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          pattern: Liki4Kernel_*_KSUN_33808_SuSFS_v2.4.0.zip
+          path: ${{ runner.temp }}/ak3-release
+          merge-multiple: true
+          skip-decompress: true
+      - name: Publish KSUN v3.5.0 (33808)
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}

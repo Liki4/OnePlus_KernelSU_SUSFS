@@ -1,8 +1,5 @@
 #!/usr/bin/env bash
-# Publish the v2.4.0-r5 AK3 release: exactly the five byte-unchanged v2.4.0-r4
-# packages plus the dual-signer r7 .300/.202 zip. Draft first, verify remote asset
-# names and digests against the local rows, publish only on exact match.
-# Asset integrity downloads only: no A15/A16 rebuilds or retests happen here.
+# Only accept the six current-run AK3 packages. Check all digests again on the draft.
 set -euo pipefail
 
 if [[ $# != 1 ]]; then
@@ -11,16 +8,50 @@ if [[ $# != 1 ]]; then
 fi
 dir=$(realpath "$1")
 : "${GH_TOKEN:?}" "${GH_REPO:?}" "${GITHUB_SHA:?}"
-tag=v2.4.0-r5
-old_tag=v2.4.0-r4
-T="$(cd "$(dirname "$0")" && pwd)/../experimental/oos17-6.6.118"
-new_name=Liki4Kernel_OP13_A17_300_202_android15-6.6.118_KSUN_33355_SuSFS_v2.4.0_r7-rc1.zip
+tag=ksun-v3.5.0-33808
+new_name=Liki4Kernel_OP13_A17_300_202_android15-6.6.118_KSUN_33808_SuSFS_v2.4.0_r7-rc1.zip
+assets=(
+  Liki4Kernel_OP13-CPH_A15_android15-6.6.56_KSUN_33808_SuSFS_v2.4.0.zip
+  Liki4Kernel_OP13-CPH_A15_android15-6.6.89_KSUN_33808_SuSFS_v2.4.0.zip
+  Liki4Kernel_OP13_A15_android15-6.6.30_KSUN_33808_SuSFS_v2.4.0.zip
+  Liki4Kernel_OP13_A16_android15-6.6.118_KSUN_33808_SuSFS_v2.4.0.zip
+  Liki4Kernel_OP13_A16_android15-6.6.89_KSUN_33808_SuSFS_v2.4.0.zip
+  "$new_name"
+)
 
-mapfile -t old_assets < <(awk '{print $2}' "$T/v2.4.0-r4-ak3.sha256")
-[[ ${#old_assets[@]} == 5 ]] || { echo "pinned r4 sums file must list exactly 5 assets" >&2; exit 1; }
-assets=("${old_assets[@]}" "$new_name")
+# A filename alone does not prove that the Image was rebuilt.
+python3 -I - "$dir" "${assets[@]}" <<'PY'
+import hashlib
+from pathlib import Path
+import sys
+import zipfile
 
-test -f "$dir/$new_name" || { echo "missing new candidate zip: $dir/$new_name" >&2; exit 1; }
+seen = set()
+for name in sys.argv[2:]:
+    path = Path(sys.argv[1]) / name
+    if not path.is_file() or path.is_symlink():
+        raise SystemExit(f'missing new candidate zip: {name}')
+    with zipfile.ZipFile(path) as package:
+        files = package.namelist()
+        image = package.read('Image') if files.count('Image') == 1 else b''
+        if b'v3.5.0\0' not in image:
+            raise SystemExit(f'{name}: expected one KSUN v3.5.0 Image')
+        model, os_version, kernel = name.split('_')[1:4]
+        if os_version == 'A17':
+            metadata = 'OP13-6.6.118_A17_300.txt'
+            expected = {'ksu_type=KSUN', 'ksu_version=33808', 'susfs_version=v2.4.0',
+                        'profile=ksun-susfs-r7-rc1', 'module_signers=r43,r37'}
+        else:
+            metadata = f'{model}-{kernel.removeprefix("android15-")}_{os_version}.txt'
+            expected = {kernel, os_version, 'KSUN', '33808', 'v2.4.0'}
+        if files.count(metadata) != 1 or not expected.issubset(package.read(metadata).decode().splitlines()):
+            raise SystemExit(f'{name}: missing or mismatched {metadata}')
+        digest = hashlib.sha256(image).digest()
+        if digest in seen:
+            raise SystemExit(f'{name}: duplicate Image')
+        seen.add(digest)
+PY
+(cd "$dir" && sha256sum "${assets[@]}") > "$dir/release.sha256"
 
 # refuse to clobber an existing tag or release
 if gh api "repos/$GH_REPO/git/matching-refs/tags/$tag" | jq -e --arg ref "refs/tags/$tag" 'all(.[]; .ref != $ref)' >/dev/null; then
@@ -34,28 +65,14 @@ if gh release view "$tag" --repo "$GH_REPO" >/dev/null 2>&1; then
   exit 1
 fi
 
-# fetch the five historical assets, one explicit name at a time, verify pinned digests
-cp "$T/v2.4.0-r4-ak3.sha256" "$dir/old.sha256"
-for name in "${old_assets[@]}"; do
-  test -f "$dir/$name" || gh release download "$old_tag" --repo "$GH_REPO" --pattern "$name" --dir "$dir"
-done
-(cd "$dir" && sha256sum -c old.sha256)
-
-# exactly six local digest rows: five pinned old (unchanged bytes) plus the new build
-sha256sum "$dir/$new_name" | sed "s|  .*/|  |" > "$dir/new.sha256"
-cat "$dir/old.sha256" "$dir/new.sha256" > "$dir/release.sha256"
-test "$(wc -l < "$dir/release.sha256")" = 6
-
 notes="$dir/release-notes.md"
 {
-  echo "KernelSU-Next + SUSFS v2.4.0 AnyKernel3 snapshots for the OnePlus 13."
+  echo "KernelSU-Next v3.5.0 (33808) + SUSFS v2.4.0 for the OnePlus 13. All six AK3 packages were built in this run."
   echo
   echo "New in this release: \`$new_name\` for CPH2653 GLO on \`17.0.2.300(EX01)\` or \`17.0.1.202(EX01)\`"
   echo "(BBRv3, ThinLTO, Oryon tuning, ADIOS, OGKI HMBIRD auto-start, USB-ADB Gate, SDP 900 mA request)."
   echo "The BBRv3 default affects newly created connections only, unless a socket"
   echo "overrides its congestion control explicitly."
-  echo "The five Android 15/16 packages are byte-unchanged re-uploads of the verified"
-  echo "v2.4.0-r4 assets; no rebuild or retest of those targets was performed or needed."
   echo
   echo "SHA256:"
   echo
@@ -70,12 +87,8 @@ notes="$dir/release-notes.md"
   echo "it makes no hardware, performance or split module BTF parity claims."
 } > "$notes"
 
-for name in "${assets[@]}"; do
-  test -f "$dir/$name" || { echo "missing asset $name" >&2; exit 1; }
-done
-
 gh release create "$tag" --draft --target "$GITHUB_SHA" --repo "$GH_REPO" \
-  --title "KernelSU-Next + SUSFS v2.4.0 r5" --notes-file "$notes" \
+  --title "KernelSU-Next v3.5.0 (33808) + SUSFS v2.4.0" --notes-file "$notes" \
   "${assets[@]/#/$dir/}"
 
 # verify the draft: remote asset names and sha256 digests must equal the six local rows

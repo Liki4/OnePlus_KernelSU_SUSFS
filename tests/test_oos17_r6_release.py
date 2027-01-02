@@ -6,7 +6,6 @@ small fixture content so the real publication script logic runs end to end.
 import hashlib
 import json
 import os
-import shutil
 import stat
 import subprocess
 import tempfile
@@ -19,13 +18,13 @@ T = REPO / 'experimental' / 'oos17-6.6.118'
 RELEASE_SCRIPT = REPO / 'scripts' / 'release-oos17-ak3.sh'
 BUILD_SCRIPT = T / 'build-release-ak3.sh'
 
-NEW_NAME = 'Liki4Kernel_OP13_A17_300_202_android15-6.6.118_KSUN_33355_SuSFS_v2.4.0_r7-rc1.zip'
-OLD_NAMES = [
-    'Liki4Kernel_OP13-CPH_A15_android15-6.6.56_KSUN_33355_SuSFS_v2.4.0.zip',
-    'Liki4Kernel_OP13-CPH_A15_android15-6.6.89_KSUN_33355_SuSFS_v2.4.0.zip',
-    'Liki4Kernel_OP13_A15_android15-6.6.30_KSUN_33355_SuSFS_v2.4.0.zip',
-    'Liki4Kernel_OP13_A16_android15-6.6.118_KSUN_33355_SuSFS_v2.4.0.zip',
-    'Liki4Kernel_OP13_A16_android15-6.6.89_KSUN_33355_SuSFS_v2.4.0.zip',
+NEW_NAME = 'Liki4Kernel_OP13_A17_300_202_android15-6.6.118_KSUN_33808_SuSFS_v2.4.0_r7-rc1.zip'
+MATRIX_NAMES = [
+    'Liki4Kernel_OP13-CPH_A15_android15-6.6.56_KSUN_33808_SuSFS_v2.4.0.zip',
+    'Liki4Kernel_OP13-CPH_A15_android15-6.6.89_KSUN_33808_SuSFS_v2.4.0.zip',
+    'Liki4Kernel_OP13_A15_android15-6.6.30_KSUN_33808_SuSFS_v2.4.0.zip',
+    'Liki4Kernel_OP13_A16_android15-6.6.118_KSUN_33808_SuSFS_v2.4.0.zip',
+    'Liki4Kernel_OP13_A16_android15-6.6.89_KSUN_33808_SuSFS_v2.4.0.zip',
 ]
 
 GH_STUB = r'''#!/usr/bin/env bash
@@ -102,23 +101,11 @@ class ReleasePublicationTest(unittest.TestCase):
         td = tempfile.TemporaryDirectory()
         self.addCleanup(td.cleanup)
         self.root = root = Path(td.name)
-        # mirror the repo layout the script derives its pinned sums file from
-        self.scripts = root / 'scripts'
-        self.scripts.mkdir()
-        self.script = self.scripts / 'release-oos17-ak3.sh'
-        shutil.copy(RELEASE_SCRIPT, self.script)
-        self.exp = root / 'experimental' / 'oos17-6.6.118'
-        self.exp.mkdir(parents=True)
-        # deterministic fixture content -> matching pinned sums file
-        rows = []
-        for name in OLD_NAMES:
-            content = f'offline-fixture-content:{name}\n'.encode()
-            rows.append(f'{hashlib.sha256(content).hexdigest()}  {name}')
-        (self.exp / 'v2.4.0-r4-ak3.sha256').write_text('\n'.join(rows) + '\n')
-        # dist dir with the new candidate zip (small dummy payload)
+        self.script = RELEASE_SCRIPT
         self.dist = root / 'dist'
         self.dist.mkdir()
-        (self.dist / NEW_NAME).write_bytes(b'offline-r7-payload')
+        for name in MATRIX_NAMES + [NEW_NAME]:
+            self.write_package(name)
         # gh stub on PATH
         self.bin = root / 'bin'
         self.bin.mkdir()
@@ -127,14 +114,24 @@ class ReleasePublicationTest(unittest.TestCase):
         self.log = root / 'gh-calls.log'
         write_executable(self.bin / 'gh', GH_STUB)
 
+    def write_package(self, name, tag=b'v3.5.0\0', image=None):
+        with zipfile.ZipFile(self.dist / name, 'w') as archive:
+            archive.writestr('Image', image or b'arm64-' + name.encode() + tag)
+            if name == NEW_NAME:
+                archive.writestr('OP13-6.6.118_A17_300.txt',
+                                 'ksu_type=KSUN\nksu_version=33808\nsusfs_version=v2.4.0\n'
+                                 'profile=ksun-susfs-r7-rc1\nmodule_signers=r43,r37\n')
+            else:
+                model, os_version, kernel = name.split('_')[1:4]
+                archive.writestr(f'{model}-{kernel.split("-")[1]}_{os_version}.txt',
+                                 f'{kernel}\n{os_version}\nKSUN\n33808\nv2.4.0\n')
+
     def run_release(self, digest_override=None, drop_asset=None):
-        # canned draft view matching the six expected asset names+digests
-        rows = (self.exp / 'v2.4.0-r4-ak3.sha256').read_text().splitlines()
-        new_digest = hashlib.sha256((self.dist / NEW_NAME).read_bytes()).hexdigest()
-        rows.append(f'{new_digest}  {NEW_NAME}')
         assets = []
-        for row in rows:
-            digest, name = row.split('  ')
+        for name in MATRIX_NAMES + [NEW_NAME]:
+            if not (self.dist / name).exists():
+                continue
+            digest = hashlib.sha256((self.dist / name).read_bytes()).hexdigest()
             if digest_override and name in digest_override:
                 digest = digest_override[name]
             if drop_asset and name == drop_asset:
@@ -162,15 +159,46 @@ class ReleasePublicationTest(unittest.TestCase):
                 patterns.append(parts[parts.index('--pattern') + 1])
         return patterns
 
-    def test_happy_path_downloads_exact_five_names_and_publishes(self):
+    def test_publishes_only_six_new_builds(self):
         result = self.run_release()
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(sorted(self.download_patterns()), sorted(OLD_NAMES))
+        self.assertEqual(self.download_patterns(), [])
         # exactly six assets uploaded, explicit names only
         uploads = sorted((self.state / 'uploads').read_text().splitlines())
-        self.assertEqual(uploads, sorted(OLD_NAMES + [NEW_NAME]))
+        self.assertEqual(uploads, sorted(MATRIX_NAMES + [NEW_NAME]))
         self.assertTrue((self.state / 'edited').exists(), 'gh release edit was not called')
-        self.assertIn('published v2.4.0-r5', result.stdout)
+        self.assertIn('published ksun-v3.5.0-33808', result.stdout)
+
+    def test_no_fallback_to_old_assets_for_missing_build(self):
+        name = MATRIX_NAMES[0]
+        (self.dist / name).rename(self.dist / name.replace('33808', '33355'))
+        result = self.run_release()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn(name, result.stderr)
+        self.assertFalse((self.state / 'created').exists())
+
+    def test_renamed_old_image_rejected_before_draft(self):
+        self.write_package(MATRIX_NAMES[1], tag=b'v3.4.2\0')
+        result = self.run_release()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('v3.5.0', result.stderr)
+        self.assertFalse((self.state / 'created').exists())
+
+    def test_reject_wrong_target_even_with_matching_ksun_tag(self):
+        a15, a16 = MATRIX_NAMES[1], MATRIX_NAMES[4]
+        (self.dist / a16).write_bytes((self.dist / a15).read_bytes())
+        result = self.run_release()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn(a16, result.stderr)
+        self.assertFalse((self.state / 'created').exists())
+
+    def test_reject_duplicate_image_with_different_metadata(self):
+        for name in MATRIX_NAMES[:2]:
+            self.write_package(name, image=b'arm64-v3.5.0\0')
+        result = self.run_release()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('duplicate Image', result.stderr)
+        self.assertFalse((self.state / 'created').exists())
 
     def test_digest_mismatch_never_publishes(self):
         result = self.run_release(digest_override={NEW_NAME: '0' * 64})
@@ -188,7 +216,7 @@ class ReleasePublicationTest(unittest.TestCase):
     def test_existing_tag_aborts_before_any_download(self):
         # stubbed api returns a matching ref: jq all() fails -> script exits
         (self.bin / 'gh').write_text((self.bin / 'gh').read_text().replace(
-            "echo '[]'", "echo '[{\"ref\": \"refs/tags/v2.4.0-r5\"}]'"))
+            "echo '[]'", "echo '[{\"ref\": \"refs/tags/ksun-v3.5.0-33808\"}]'"))
         result = self.run_release()
         self.assertNotEqual(result.returncode, 0)
         self.assertIn('refusing to clobber', result.stderr)
@@ -257,6 +285,17 @@ class BuildScriptOfflineTest(unittest.TestCase):
         self.assertEqual(workflow.count('name: oos17-r7-ak3'), 2)
         self.assertIn('if: inputs.publish &&', workflow)
 
+    def test_combined_workflow_builds_all_pinned_configs(self):
+        workflow = (REPO / '.github/workflows/oos17-ak3-release.yml').read_text()
+        configs = sorted(p.relative_to(REPO).as_posix() for p in (REPO / 'configs').glob('a*/*.json'))
+        self.assertEqual(len(configs), 5)
+        self.assertEqual(sorted(line.strip()[2:] for line in workflow.splitlines()
+                                if line.strip().startswith('- configs/')), configs)
+        self.assertIn('needs: [build, build-matrix]', workflow)
+        self.assertIn('uses: ./.github/actions/build-kernel', workflow)
+        self.assertIn('ksu_branch_or_hash: 11c5ff88ed5da6dde1ffef055335352a37c36ae6', workflow)
+        self.assertIn('skip-decompress: true', workflow)
+
     def test_r6_ak3_embeds_active_slot_guard_before_boot_access(self):
         self.check_ak3_guard('r6')
 
@@ -276,10 +315,15 @@ class BuildScriptOfflineTest(unittest.TestCase):
                               "device.name1=\ndo.check_boot_version=0\n'; }\nblock=boot\n"
                               "is_slot_device=auto\n. tools/ak3-core.sh\nsplit_boot\n")
             image = root / 'Image'
-            image.write_bytes(b'fixture-image')
+            image.write_bytes(b'fixture-image-v3.4.2\0')
             output = root / NEW_NAME.replace('r7-rc1', f'{version}-rc1')
             cmd = ['bash', str(T / 'pack-ak3.sh'), str(image), str(output), f'ksun-susfs-{version}-rc1']
             env = dict(os.environ, AK3_SRC=str(src))
+            stale = subprocess.run(cmd, env=env, capture_output=True, text=True)
+            self.assertNotEqual(stale.returncode, 0)
+            self.assertIn('v3.5.0', stale.stderr)
+            self.assertFalse(output.exists())
+            image.write_bytes(b'fixture-image-v3.5.0\0')
             subprocess.run(cmd, env=env, capture_output=True, check=True)
             with zipfile.ZipFile(output) as archive:
                 self.assertEqual(archive.read('Image'), image.read_bytes())
@@ -293,6 +337,8 @@ class BuildScriptOfflineTest(unittest.TestCase):
                 subprocess.run(['sh', '-n'], input=ak, text=True, check=True)
                 info = archive.read('OP13-6.6.118_A17_300.txt').decode()
                 self.assertIn(f'profile=ksun-susfs-{version}-rc1', info)
+                self.assertIn('ksu_version=33808', info)
+                self.assertIn('KSUN 33808', ak)
                 self.assertIn('module_signers=r43,r37', info)
                 self.assertIn('slot=active-only', info)
             # A changed upstream template must never produce an unguarded ZIP.

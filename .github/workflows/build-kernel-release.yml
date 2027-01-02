@@ -282,7 +282,12 @@ jobs:
           
           required_susfs_version=''
           required_susfs_commit=''
-          if [[ $ksu_type == KSUN && $ksu_ref == v3.4.2 ]]; then
+          if [[ $ksu_type == KSUN && $ksu_ref == v3.5.0 ]]; then
+            [[ $resolved_sha == 11c5ff88ed5da6dde1ffef055335352a37c36ae6 && $(jq -r .code <<<"$pin") == 33808 ]] || {
+              echo '::error::Unexpected KernelSU-Next v3.5.0 commit or Manager version' >&2; exit 1;
+            }
+          fi
+          if [[ $ksu_type == KSUN && ( $ksu_ref == v3.4.2 || $ksu_ref == v3.5.0 ) ]]; then
             required_susfs_version=v2.4.0
             required_susfs_commit=27dd26e169d1ccec7b4d48bb2d157aaa90bb18a5
           fi

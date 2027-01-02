@@ -19,8 +19,8 @@ bbr3_sha=b1d39b1469a7cfb4ce800cba6e21526b99985791e981d57c49c5db1b003008b6
 # unique r4 marker: the r4 patch train adds the OPlus SDP 900 mA driver
 # (CONFIG_OPLUS_SDP_900MA in drivers/misc/Kconfig), and the post-KSUN
 # fallback version lines must be present.
-grep -qxF 'KSU_VERSION_FALLBACK := 33355' "$common/drivers/kernelsu/Kbuild"
-grep -qxF 'KSU_VERSION_TAG_FALLBACK := v3.4.2' "$common/drivers/kernelsu/Kbuild"
+grep -qxF 'KSU_VERSION_FALLBACK := 33808' "$common/drivers/kernelsu/Kbuild"
+grep -qxF 'KSU_VERSION_TAG_FALLBACK := v3.5.0' "$common/drivers/kernelsu/Kbuild"
 grep -qxF 'config OPLUS_SDP_900MA' "$common/drivers/misc/Kconfig"
 test -f "$common/drivers/misc/oplus_sdp_900ma.c"
 # shellcheck disable=SC2016  # literal text matched with grep -qxF, no expansion wanted

@@ -5,49 +5,37 @@ inputs:
   op_config_json:
     description: 'JSON string containing full device config'
     required: true
-    type: string
   ksu_type:
-    description: 'Select KSU Type'
+    description: 'Select KSU Type (KSUN or KSU)'
     required: true
-    type: choice
-    options:
-      - KSUN
-      - KSU
   ksu_branch_or_hash:
     description: 'KSU branch or commit hash (empty = auto-detect by ksu_type)'
     required: false
-    type: string
     default: ""
   susfs_commit_hash_or_branch:
     description: 'SUSFS branch or commit hash (empty = auto-detect by kernel version)'
     required: false
-    type: string
     default: ""
   build_timestamp:
     description: 'Custom kernel build timestamp shown in uname -a (e.g. "Tue Feb 10 10:01:02 UTC 2026"). Leave empty to use the current build time.'
     required: false
-    type: string
     default: ''
   optimize_level:
     description: 'Compiler optimization level (O2 or O3)'
     required: false
-    type: string
     default: O2
   mlgo:
     description: 'Do you want to enable mlgo? [Machine Learning Guided Optimization]'
     required: false
-    type: boolean
-    default: true
+    default: 'true'
   clean:
     description: 'Force clean build without ccache acceleration'
     required: false
-    type: boolean
-    default: false
+    default: 'false'
   debug:
     description: 'Enable dumping debug related artifacts'
     required: false
-    type: boolean
-    default: false
+    default: 'false'
   github_token:
     description: 'GitHub Token'
     required: true
@@ -1016,13 +1004,19 @@ runs:
           v2.[2-9].*|v2.[1-9][0-9].*|v[3-9].*)
             if [ "${{ inputs.ksu_type }}" = "KSUN" ]; then
               cd "$KSUN_FOLDER"
+              DIRECT_PATCH=''
               if [ "$KSUVER" = "33355" ] && [ "$susfs_version" = "v2.4.0" ]; then
                 DIRECT_PATCH="${GITHUB_WORKSPACE}/action-source/patches/ksun-33355-susfs-v2.4.0.patch"
+              elif [[ $KSUVER == 33808 ]]; then
+                [[ $KSU_COMMIT_SHA == 11c5ff88ed5da6dde1ffef055335352a37c36ae6 && $susfs_version == v2.4.0 ]] || exit 1
+                DIRECT_PATCH="${GITHUB_WORKSPACE}/action-source/patches/ksun-33808-susfs-v2.4.0.patch"
+              fi
+              if [[ -n $DIRECT_PATCH ]]; then
                 if [ ! -f "$DIRECT_PATCH" ]; then
                   echo "::error::Required direct SUSFS patch missing: $DIRECT_PATCH"
                   exit 1
                 fi
-                echo "Applying clean direct KSUN 33355 + SUSFS v2.4.0 patch..."
+                echo "Applying direct KSUN $KSUVER + SUSFS $susfs_version patch..."
                 patch -p1 --forward --batch --fuzz=0 < "$DIRECT_PATCH"
                 if find ./kernel -maxdepth 2 -name "*.rej" -print -quit | grep -q .; then
                   echo "::error::Unresolved SUSFS patch rejects remain after direct patch"
@@ -1874,7 +1868,10 @@ runs:
         echo "  Features: readonly_direct, file_clone, inode_cache, depend"
         echo "============================================"
 
-        if [ ! -d "$CCACHE_DIR" ] || [ -z "$(find "$CCACHE_DIR" -maxdepth 2 -type f -print -quit 2>/dev/null)" ]; then
+        # KSUN 33808 selects its preinit runner when Kbuild first sees the UAPI headers.
+        if [[ "${{ inputs.ksu_type }}" == KSUN && $KSUVER == 33808 ]]; then
+          make LD="$COMMON_KERNEL_FOLDER/ld-wrapper" HOSTLD="$COMMON_KERNEL_FOLDER/ld-wrapper" -j"$(nproc --all)" O="$OUT" headers
+        elif [ ! -d "$CCACHE_DIR" ] || [ -z "$(find "$CCACHE_DIR" -maxdepth 2 -type f -print -quit 2>/dev/null)" ]; then
           echo "🔥 Priming cache with header preprocessing..."
           make LD="$COMMON_KERNEL_FOLDER/ld-wrapper" HOSTLD="$COMMON_KERNEL_FOLDER/ld-wrapper" -C "$COMMON_KERNEL_FOLDER" O="$OUT" headers_install prepare 2>&1 | head -n 20 || true
           echo ""
@@ -2077,6 +2074,11 @@ runs:
           exit 1
         fi
         
+        if [[ "${{ inputs.ksu_type }}" == KSUN && $KSU_COMMIT_SHA == 11c5ff88ed5da6dde1ffef055335352a37c36ae6 ]]; then
+          [[ $KSUVER == 33808 && $SUSVER == v2.4.0 ]] || exit 1
+          python3 -I "$GITHUB_WORKSPACE/action-source/scripts/verify-ksun-image.py" \
+            "$IMAGE_PATH" "$COMMON_KERNEL_FOLDER/out/drivers/kernelsu/supercall/.dispatch.o.cmd"
+        fi
         cp "$IMAGE_PATH" "$AK3_FOLDER/Image"
         
         mv "${ARTIFACTS_FOLDER}/${OP_MODEL}_${OP_OS_VERSION}.txt" "$AK3_FOLDER/"

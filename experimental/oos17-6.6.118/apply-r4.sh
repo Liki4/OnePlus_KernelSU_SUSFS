@@ -5,8 +5,8 @@ target=$(cd "$(dirname "$0")" && pwd)
 common=$(realpath "${1:?expected post-KSUN ACK common checkout}")
 base=https://raw.githubusercontent.com/WildKernels/kernel_patches/70c394f16d82b0f85a4f07617630d82dde6d203c
 [[ $(git -C "$common" rev-parse HEAD) == cfe96e1b603c6dbc4e916e54e30ef4b984326e0a ]]
-grep -qxF 'KSU_VERSION_FALLBACK := 33355' "$common/drivers/kernelsu/Kbuild"
-grep -qxF 'KSU_VERSION_TAG_FALLBACK := v3.4.2' "$common/drivers/kernelsu/Kbuild"
+grep -qxF 'KSU_VERSION_FALLBACK := 33808' "$common/drivers/kernelsu/Kbuild"
+grep -qxF 'KSU_VERSION_TAG_FALLBACK := v3.5.0' "$common/drivers/kernelsu/Kbuild"
 [[ ! -e "$common/drivers/misc/ntsync.c" && ! -L "$common/drivers/misc/ntsync.c" ]]
 [[ ! -e "$common/security/baseband-guard" && ! -L "$common/security/baseband-guard" ]]
 

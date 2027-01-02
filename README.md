@@ -48,9 +48,13 @@ plus a default-off OGKI HMBIRD provider, opt-in BBRv3 and the MLGO trial.
 The [r5 phone report](oos17-r5-report.txt) matches the [package checksums](docs/OOS17-R5-RC1.SHA256SUMS): Android booted, BBRv3 was available with CUBIC still default, and the OGKI scheduler control was off at collection. See the [feature matrix](OOS17-FEATURE-MATRIX.md) for the distinction between device observations and guest tests, and the [build pressure report](docs/OOS17-R5-BUILD-PRESSURE.md) for host measurements.
 
 The hosted [`oos17-ak3-release` workflow](.github/workflows/oos17-ak3-release.yml)
-(manual `workflow_dispatch` or `workflow_call`, `publish` defaulting to false)
-builds one `.300/.202` **AK3-only snapshot** zip on GitHub-hosted runners: no boot
-image, APK or checksum assets, and no A15/A16 rebuilds. Publication is separate: the release helper refuses to overwrite an existing tag or release. A successful run checks the embedded configuration, module exports and packaged kernel; it makes no runtime, phone or performance claims.
+builds the `.300/.202` r7 profile with **KSUN v3.5.0 (33808)**. This is a new build,
+not the phone-tested 33355 binary above. By default it builds only the OOS 17 AK3
+and publishes nothing. Set `build_all` to build all six AK3 ZIPs without publishing.
+`publish` always requires fresh builds of all six targets from the same run on `main`.
+The release helper checks the embedded KSUN tag and the draft asset digests before
+publishing `ksun-v3.5.0-33808`. It never downloads earlier releases or overwrites
+existing tags. These build checks do not establish phone or runtime compatibility.
 
 ## Pinning policy
 
@@ -65,20 +69,21 @@ Future OnePlus kernel updates are added as **new pinned entries** rather than mo
 
 KernelSU-Next release discovery is dynamic only while a workflow run is planned: the upstream monitor resolves the latest published stable upstream release once, then passes that concrete tag and expected commit SHA into the build. The build itself uses only the immutable 40-character commit SHA; it never consumes `dev`, another moving branch, or a prerelease, and it fails if the release tag no longer points at the monitored snapshot. Classic KernelSU remains available as the alternative KSU option.
 
-For KernelSU-Next releases, both official Manager APKs (standard and spoofed) are downloaded from the same upstream release and checked against their published SHA-256 digests. As of 2026-12-02, the verified stable release is `v3.4.2`, manager version code `33355`, commit `4c706b5938665866ebe16944a481a7b91e3396af`. This policy is not retroactive to the already published `r1` release. The OOS 17 AK3 snapshot uses its pinned KernelSU-Next release rather than the rolling A15/A16 upstream monitor.
+The rolling A15/A16 release workflow downloads both official Manager APKs from
+the same upstream release and checks their published SHA-256 digests. The combined
+AK3 snapshot is ZIP-only and pins the same version across all six targets.
 
-**OOS 15/16 compatibility target:** pair KernelSU-Next `33355` with
-upstream SUSFS `v2.4.0`, pinned to immutable commit
-`27dd26e169d1ccec7b4d48bb2d157aaa90bb18a5`. The kernel-side integration uses
-the verbatim upstream `v2.4.0` Android 15 / 6.6 patch with
-`-DKSU_NO_PREINIT` added for `fs/exec.c`, because `33355` predates the newer
-preinit hook architecture.
+**OOS 15/16/17 compatibility target (2027-01-02):** [KernelSU-Next v3.5.0](https://github.com/KernelSU-Next/KernelSU-Next/releases/tag/v3.5.0)
+(`33808`, `11c5ff88ed5da6dde1ffef055335352a37c36ae6`) with Android 15 / 6.6
+SUSFS `v2.4.0` (`27dd26e169d1ccec7b4d48bb2d157aaa90bb18a5`).
 
-The KernelSU-Next-side integration is a single repo-local zero-reject direct
-patch, `patches/ksun-33355-susfs-v2.4.0.patch`, rather than a chain of
-versioned compatibility repairs. It ports the non-preinit upstream SUSFS
-`v2.4.0` KernelSU integration onto pristine `33355` and has been locally
-compile-checked for the Android 15 / 6.6 target.
+`patches/ksun-33808-susfs-v2.4.0.patch` is the direct diff against pristine
+33808 after applying `0001-susfs-port-to-kernelsu-next-dev.patch`,
+`overwrite_hook_mode.patch` and `ksu_toolkit.patch`, in order, from the
+[WildKernels v2.4.0 patch set](https://github.com/WildKernels/kernel_patches/tree/340becc1f323aa8446670c82ccb4a9fc1091ba22/next/susfs_fix_patches/v2.4.0).
+Both pipelines apply it with zero fuzz. Generate UAPI headers before compiling
+the preinit runner. Only explicit legacy `v3.4.2` builds use the 33355 patch
+and `-DKSU_NO_PREINIT`.
 
 ## Features
 

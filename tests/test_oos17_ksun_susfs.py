@@ -14,7 +14,7 @@ REPO = Path(__file__).resolve().parents[1]
 TARGET = REPO / 'experimental/oos17-6.6.118'
 VERIFY_PATH = TARGET / 'verify.py'
 PACK_BOOT = TARGET / 'pack-boot.py'
-PIN_KSUN = '4c706b5938665866ebe16944a481a7b91e3396af'
+PIN_KSUN = '11c5ff88ed5da6dde1ffef055335352a37c36ae6'
 PIN_SUSFS = '27dd26e169d1ccec7b4d48bb2d157aaa90bb18a5'
 
 KSUN_CONFIG = (
@@ -63,7 +63,7 @@ def load_verify():
     return module
 
 
-def synthetic_image(config_text, release=b'6.6.118-android15-8-Liki4Kernel-4k', tag=b'v3.4.2\0', omit_cert_indices=()):
+def synthetic_image(config_text, release=b'6.6.118-android15-8-Liki4Kernel-4k', tag=b'v3.5.0\0', omit_cert_indices=()):
     pem = (TARGET / 'gki-module-signer.pem').read_text()
     blocks = re.findall(r'-----BEGIN CERTIFICATE-----.*?-----END CERTIFICATE-----', pem, re.S)
     ders = [ssl.PEM_cert_to_DER_cert(block) for i, block in enumerate(blocks) if i not in omit_cert_indices]
@@ -100,7 +100,7 @@ class VerifyKsunSusfsTest(unittest.TestCase):
     def setUp(self):
         self.verify_mod = load_verify()
 
-    def run_verify(self, config, profile='ksun-susfs', rows=None, append_rows=None, tag=b'v3.4.2\0'):
+    def run_verify(self, config, profile='ksun-susfs', rows=None, append_rows=None, tag=b'v3.5.0\0'):
         with tempfile.TemporaryDirectory() as td:
             image = Path(td) / 'Image'
             image.write_bytes(synthetic_image(config, tag=tag))
@@ -115,6 +115,10 @@ class VerifyKsunSusfsTest(unittest.TestCase):
 
     def test_valid_ksun_susfs_image_passes(self):
         self.run_verify(valid_config(self.verify_mod))
+
+    def test_previous_release_image_cannot_be_repackaged(self):
+        with self.assertRaisesRegex(ValueError, 'missing KSUN v3.5.0 release tag'):
+            self.run_verify(valid_config(self.verify_mod), tag=b'v3.4.2\0')
 
     def test_missing_either_gki_signer_cert_fails(self):
         for omit in ((0,), (1,)):
@@ -486,9 +490,9 @@ class VerifyKsunSusfsTest(unittest.TestCase):
     def test_r3_rejects_legacy_manager_tag(self):
         with tempfile.TemporaryDirectory() as td:
             image = Path(td) / 'Image'
-            image.write_bytes(synthetic_image(self.r3_config()).replace(b'v3.4.2\0', b'v0.0.1\0'))
+            image.write_bytes(synthetic_image(self.r3_config()).replace(b'v3.5.0\0', b'v0.0.1\0'))
             symvers = symvers_file(td, self.verify_mod)
-            with self.assertRaisesRegex(ValueError, 'missing KSUN v3.4.2 release tag in r3 Image'):
+            with self.assertRaisesRegex(ValueError, 'missing KSUN v3.5.0 release tag in r3 Image'):
                 self.verify_mod.verify(image, symvers, 'ksun-susfs-r3-rc1', Path(td) / 'kernel.config')
 
     def test_r3_rejects_missing_required_flags(self):
@@ -562,9 +566,9 @@ class VerifyKsunSusfsTest(unittest.TestCase):
     def test_r4_rejects_legacy_manager_tag(self):
         with tempfile.TemporaryDirectory() as td:
             image = Path(td) / 'Image'
-            image.write_bytes(synthetic_image(self.r4_config()).replace(b'v3.4.2\0', b'v0.0.1\0'))
+            image.write_bytes(synthetic_image(self.r4_config()).replace(b'v3.5.0\0', b'v0.0.1\0'))
             symvers = symvers_file(td, self.verify_mod)
-            with self.assertRaisesRegex(ValueError, 'missing KSUN v3.4.2 release tag'):
+            with self.assertRaisesRegex(ValueError, 'missing KSUN v3.5.0 release tag'):
                 self.verify_mod.verify(image, symvers, 'ksun-susfs-r4-rc1', Path(td) / 'kernel.config')
 
     def test_r4_rejects_bbr3(self):
@@ -732,7 +736,7 @@ class VerifyKsunSusfsTest(unittest.TestCase):
         ):
             with self.subTest(rows=rows), self.assertRaisesRegex(ValueError, error):
                 self.run_verify(config, profile=self.R5, append_rows=rows)
-        with self.assertRaisesRegex(ValueError, 'missing KSUN v3.4.2 release tag'):
+        with self.assertRaisesRegex(ValueError, 'missing KSUN v3.5.0 release tag'):
             self.run_verify(config, profile=self.R5, append_rows=self.USERNS_ROWS, tag=b'v0.0.1\0')
 
     def test_r5_cli_name_and_local_packager_allowlist(self):
@@ -848,7 +852,7 @@ class PipelineStaticTest(unittest.TestCase):
         self.assertIn('pack-ak3.sh', text)
         self.assertIn('manifest_16683816.xml', text)
         self.assertIn('cfe96e1b603c6dbc4e916e54e30ef4b984326e0a', text)
-        self.assertIn('Liki4Kernel_OP13_A17_300_android15-6.6.118_KSUN_33355_SuSFS_v2.4.0.zip', text)
+        self.assertIn('Liki4Kernel_OP13_A17_300_android15-6.6.118_KSUN_33808_SuSFS_v2.4.0.zip', text)
 
     def test_cake_is_diagnostic_and_not_routed_to_zip_or_feature_patches(self):
         text = (REPO / '.github/workflows/oos17-baseline.yml').read_text()
@@ -861,10 +865,10 @@ class PipelineStaticTest(unittest.TestCase):
 
     def test_apply_script_pins_and_zero_reject_integration(self):
         text = (TARGET / 'apply-ksun-susfs.sh').read_text()
-        for needle in (PIN_KSUN, PIN_SUSFS, 'f693c13d195ca1cd99865a3990393aae76ea4e577d17ca4bb8c81b14c5b10784',
+        for needle in (PIN_KSUN, PIN_SUSFS, 'f8c9af19332c8a8eccce14dee8f364cefcea7c0165d96424026a1d8bdc1f07fe',
                        'd886c2647981a3afe92e2200feb43f2e644675235786fae6e6c2309605e247ad',
-                       'patches/ksun-33355-susfs-v2.4.0.patch', '--fuzz=0', '--fuzz=1',
-                       'CFLAGS_exec.o += -DKSU_NO_PREINIT', 's/DKSU_VERSION=11998/DKSU_VERSION=33355/'):
+                       'patches/ksun-33808-susfs-v2.4.0.patch', '--fuzz=0', '--fuzz=1',
+                       'KSU_VERSION_FALLBACK := 33808', 'KSU_VERSION_TAG_FALLBACK := v3.5.0'):
             self.assertIn(needle, text)
 
     def test_fragment_contains_only_effective_ksu_config_lines(self):

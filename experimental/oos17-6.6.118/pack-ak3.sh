@@ -16,6 +16,7 @@ fi
 ak3_commit=e1e9dce98430c5c6f231f7094a8c7f4ecaf50948
 [[ -f $image ]] || { echo "ERROR: Image not found: $image" >&2; exit 1; }
 [[ ! -e $outzip ]] || { echo "ERROR: refusing to overwrite $outzip" >&2; exit 1; }
+python3 -I "$(dirname "$0")/../../scripts/verify-ksun-image.py" "$image"
 
 tmp=$(mktemp -d)
 trap 'rm -rf -- "$tmp"' EXIT
@@ -47,7 +48,7 @@ module_signers=r43,r37
 slot=active-only
 kernel=6.6.118-android15-8
 ksu_type=KSUN
-ksu_version=33355
+ksu_version=33808
 susfs_version=v2.4.0
 INFO
 if [[ $profile != ksun-susfs ]]; then
@@ -61,7 +62,7 @@ from pathlib import Path
 path = Path(sys.argv[1])
 profile = sys.argv[2]
 text = path.read_text()
-kernel_string = 'Liki4Kernel OP13 OOS 17 (.300/.202) KSUN 33355 + SUSFS v2.4.0'
+kernel_string = 'Liki4Kernel OP13 OOS 17 (.300/.202) KSUN 33808 + SUSFS v2.4.0'
 if profile == 'ksun-susfs-cake':
     kernel_string += ' + CAKE (rc1)'
 elif profile == 'ksun-susfs-pie':

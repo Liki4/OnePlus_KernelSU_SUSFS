@@ -24,10 +24,12 @@ sha256sum "$control" "$candidate" guest.gz r5-tcp > inputs.sha256
 for role in control candidate; do
   image=$control; expected=ABSENT
   if [[ $role == candidate ]]; then image=$candidate; expected=PASSED; fi
+  args=''
+  if [[ $role == candidate && ${BBR3_DEFAULT:-0} == 1 ]]; then args=' -- bbr3-default'; fi
   timeout 220 "$qemu" -M virt,gic-version=3 -cpu max -accel tcg -m 512 -smp 2 \
     -nodefaults -nographic -no-reboot -nic none -monitor none -serial stdio \
     -kernel "$image" -initrd guest.gz \
-    -append 'console=ttyAMA0 rdinit=/init loglevel=4 kvm-arm.mode=none' > "$role.log" 2>&1
+    -append "console=ttyAMA0 rdinit=/init loglevel=4 kvm-arm.mode=none$args" > "$role.log" 2>&1
   tr -d '\r' < "$role.log" > "$role.txt"
   grep '^R5-TCP ' "$role.txt"
   grep -Fx "OP13-R5-TCP-BBR3-$expected" "$role.txt"

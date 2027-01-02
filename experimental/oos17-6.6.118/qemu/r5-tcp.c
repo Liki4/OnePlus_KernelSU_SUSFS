@@ -172,7 +172,7 @@ int main(int argc, char **argv)
 	server = syscall(__NR_socket, INET, STREAM, 0);
 	need(server >= 0, "listener socket");
 	if (guest)
-		name_is(server, "cubic");
+		name_is(server, argc == 2 && !strcmp(argv[1], "bbr3-default") ? "bbr3" : "cubic");
 	need(!syscall(__NR_bind, server, &addr, sizeof(addr)) &&
 	     !syscall(__NR_getsockname, server, &addr, &len) &&
 	     !syscall(__NR_listen, server, 2), "bind loopback");
@@ -191,7 +191,7 @@ int main(int argc, char **argv)
 			loss_on();
 		flow("cubic", "bbr3", guest);
 		if (guest)
-			name_is(server, "cubic");
+			name_is(server, argc == 2 && !strcmp(argv[1], "bbr3-default") ? "bbr3" : "cubic");
 		printf("OP13-R5-TCP-BBR3-PASSED\n");
 	}
 	if (guest)

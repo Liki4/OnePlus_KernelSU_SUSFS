@@ -1,4 +1,4 @@
-"""Offline tests for the r6 AK3 release pipeline pieces.
+"""Offline tests for the OOS 17 AK3 release pipeline pieces.
 
 No network, no large binaries: the gh CLI is stubbed with deterministic
 small fixture content so the real publication script logic runs end to end.
@@ -19,7 +19,7 @@ T = REPO / 'experimental' / 'oos17-6.6.118'
 RELEASE_SCRIPT = REPO / 'scripts' / 'release-oos17-ak3.sh'
 BUILD_SCRIPT = T / 'build-release-ak3.sh'
 
-NEW_NAME = 'Liki4Kernel_OP13_A17_300_202_android15-6.6.118_KSUN_33355_SuSFS_v2.4.0_r6-rc1.zip'
+NEW_NAME = 'Liki4Kernel_OP13_A17_300_202_android15-6.6.118_KSUN_33355_SuSFS_v2.4.0_r7-rc1.zip'
 OLD_NAMES = [
     'Liki4Kernel_OP13-CPH_A15_android15-6.6.56_KSUN_33355_SuSFS_v2.4.0.zip',
     'Liki4Kernel_OP13-CPH_A15_android15-6.6.89_KSUN_33355_SuSFS_v2.4.0.zip',
@@ -118,7 +118,7 @@ class ReleasePublicationTest(unittest.TestCase):
         # dist dir with the new candidate zip (small dummy payload)
         self.dist = root / 'dist'
         self.dist.mkdir()
-        (self.dist / NEW_NAME).write_bytes(b'offline-r6-candidate-payload')
+        (self.dist / NEW_NAME).write_bytes(b'offline-r7-payload')
         # gh stub on PATH
         self.bin = root / 'bin'
         self.bin.mkdir()
@@ -249,7 +249,21 @@ class BuildScriptOfflineTest(unittest.TestCase):
         self.assertIn(digest, BUILD_SCRIPT.read_text())
         self.assertIn(NEW_NAME, BUILD_SCRIPT.read_text())
 
+    def test_r7_is_default_and_r6_remains_available(self):
+        script = BUILD_SCRIPT.read_text()
+        self.assertIn('version=${3:-r7}', script)
+        workflow = (REPO / '.github/workflows/oos17-ak3-release.yml').read_text()
+        self.assertIn('"$RUNNER_TEMP/r7-dist" r7', workflow)
+        self.assertEqual(workflow.count('name: oos17-r7-ak3'), 2)
+        self.assertIn('if: inputs.publish &&', workflow)
+
     def test_r6_ak3_embeds_active_slot_guard_before_boot_access(self):
+        self.check_ak3_guard('r6')
+
+    def test_r7_ak3_embeds_active_slot_guard_before_boot_access(self):
+        self.check_ak3_guard('r7')
+
+    def check_ak3_guard(self, version):
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
             src = root / 'ak3'
@@ -263,8 +277,8 @@ class BuildScriptOfflineTest(unittest.TestCase):
                               "is_slot_device=auto\n. tools/ak3-core.sh\nsplit_boot\n")
             image = root / 'Image'
             image.write_bytes(b'fixture-image')
-            output = root / NEW_NAME
-            cmd = ['bash', str(T / 'pack-ak3.sh'), str(image), str(output), 'ksun-susfs-r6-rc1']
+            output = root / NEW_NAME.replace('r7-rc1', f'{version}-rc1')
+            cmd = ['bash', str(T / 'pack-ak3.sh'), str(image), str(output), f'ksun-susfs-{version}-rc1']
             env = dict(os.environ, AK3_SRC=str(src))
             subprocess.run(cmd, env=env, capture_output=True, check=True)
             with zipfile.ZipFile(output) as archive:
@@ -278,6 +292,7 @@ class BuildScriptOfflineTest(unittest.TestCase):
                 self.assertIn(guard, ak[:ak.index('split_boot')])
                 subprocess.run(['sh', '-n'], input=ak, text=True, check=True)
                 info = archive.read('OP13-6.6.118_A17_300.txt').decode()
+                self.assertIn(f'profile=ksun-susfs-{version}-rc1', info)
                 self.assertIn('module_signers=r43,r37', info)
                 self.assertIn('slot=active-only', info)
             # A changed upstream template must never produce an unguarded ZIP.

@@ -1,0 +1,233 @@
+--- a/kernel/sched/hmbird/hmbird_sched_proc.c
++++ b/kernel/sched/hmbird/hmbird_sched_proc.c
+@@ -4,6 +4,7 @@
+  */
+ 
+ #include <linux/module.h>
++#include <linux/suspend.h>
+ #include <linux/proc_fs.h>
+ #include <linux/seq_file.h>
+ #include <linux/uaccess.h>
+@@ -45,7 +46,8 @@
+ int isolate_ctrl;
+ int iso_free_rescue;
+ int heartbeat;
+-int heartbeat_enable = 1;
++/* Boot mode has no external heartbeat source. Keep the scheduler watchdog. */
++int heartbeat_enable;
+ int watchdog_enable;
+ int save_gov;
+ u64 cpu_cluster_masks;
+@@ -137,6 +139,120 @@
+ HMBIRD_PROC_OPS(hmbird_common, hmbird_common_open, hmbird_common_write);
+ /* common ops end */
+ 
++/* Start only after the vendor scheduler has initialized on Sun. A proc
++ * write, including an early '0', supersedes the one-shot boot request.
++ * The actual class transition must run in sleepable context outside the
++ * module notifier, via the same path as an explicit user request.
++ */
++static DEFINE_MUTEX(hmbird_boot_lock);
++static bool hmbird_boot_pending = true;
++static unsigned int hmbird_boot_retries;
++static unsigned int hmbird_pause_depth;
++static bool hmbird_provider_ready;
++static void hmbird_boot_enable(struct work_struct *work);
++static DECLARE_DELAYED_WORK(hmbird_boot_work, hmbird_boot_enable);
++
++static void hmbird_boot_enable(struct work_struct *work)
++{
++	int ret;
++
++	mutex_lock(&hmbird_boot_lock);
++	if (!hmbird_boot_pending || hmbird_pause_depth || !READ_ONCE(hmbird_provider_ready))
++		goto out;
++	ret = hmbird_ctrl(true);
++	if (ret == -EBUSY && !READ_ONCE(scx_enable) && hmbird_boot_retries++ < 5) {
++		queue_delayed_work(system_unbound_wq, &hmbird_boot_work, HZ);
++		goto out;
++	}
++	hmbird_boot_pending = false;
++	if (ret)
++		pr_warn("HMBIRD: OGKI automatic enable returned %d\n", ret);
++	else
++		pr_info("HMBIRD: OGKI enabled at boot\n");
++out:
++	mutex_unlock(&hmbird_boot_lock);
++}
++
++static int hmbird_module_ready(struct notifier_block *nb, unsigned long action,
++			       void *data)
++{
++	struct module *mod = data;
++
++	if (action == MODULE_STATE_LIVE && !strcmp(mod->name, "oplus_bsp_sched_ext")) {
++		WRITE_ONCE(hmbird_provider_ready, true);
++		queue_delayed_work(system_unbound_wq, &hmbird_boot_work, 2 * HZ);
++	}
++	return NOTIFY_DONE;
++}
++
++static struct notifier_block hmbird_boot_notifier = {
++	.notifier_call = hmbird_module_ready,
++};
++
++/* HMBIRD owns a cpu_hotplug_disable() reference while active. Release it
++ * through the normal class teardown BEFORE the CPU maps lock is taken.
++ * Never hold our mutex across hotplug callbacks or change anyone else's
++ * hotplug reference. A manual off while paused cancels the resume.
++ */
++void hmbird_hotplug_pause(void)
++{
++	if (!hmbird_ogki)
++		return;
++	mutex_lock(&hmbird_boot_lock);
++	hmbird_pause_depth++;
++	if (READ_ONCE(scx_enable) && !hmbird_ctrl(false)) {
++		hmbird_boot_pending = true;
++		hmbird_boot_retries = 0;
++	}
++	mutex_unlock(&hmbird_boot_lock);
++}
++
++void hmbird_hotplug_resume(bool end_pause)
++{
++	if (!hmbird_ogki)
++		return;
++	mutex_lock(&hmbird_boot_lock);
++	if (end_pause)
++		hmbird_pause_depth--;
++	if (!hmbird_pause_depth && hmbird_boot_pending && READ_ONCE(hmbird_provider_ready) &&
++	    num_online_cpus() == num_possible_cpus())
++		queue_delayed_work(system_unbound_wq, &hmbird_boot_work, 2 * HZ);
++	mutex_unlock(&hmbird_boot_lock);
++}
++
++/* Suspend-to-idle doesn't take secondary CPUs down. For deeper suspend,
++ * switch before tasks are frozen, not inside freeze_secondary_cpus().
++ */
++static int hmbird_pm_event(struct notifier_block *nb, unsigned long action,
++			    void *unused)
++{
++	static bool paused;
++
++	switch (action) {
++	case PM_SUSPEND_PREPARE:
++		if (pm_suspend_target_state == PM_SUSPEND_TO_IDLE)
++			break;
++		fallthrough;
++	case PM_HIBERNATION_PREPARE:
++	case PM_RESTORE_PREPARE:
++		hmbird_hotplug_pause();
++		paused = true;
++		break;
++	case PM_POST_SUSPEND:
++	case PM_POST_HIBERNATION:
++	case PM_POST_RESTORE:
++		if (paused)
++			hmbird_hotplug_resume(true);
++		paused = false;
++		break;
++	}
++	return NOTIFY_DONE;
++}
++
++static struct notifier_block hmbird_pm_notifier = {
++	.notifier_call = hmbird_pm_event,
++};
++
+ /* scx_enable ops begin */
+ static ssize_t scx_enable_proc_write(struct file *file, const char __user *buf,
+ 								size_t count, loff_t *ppos)
+@@ -145,8 +261,15 @@
+ 
+ 	if (set_proc_buf_val(file, buf, count, &value) || (value != 0 && value != 1))
+ 		return -EINVAL;
++	mutex_lock(&hmbird_boot_lock);
++	if (value && (hmbird_pause_depth || !READ_ONCE(hmbird_provider_ready))) {
++		mutex_unlock(&hmbird_boot_lock);
++		return -EBUSY;
++	}
++	hmbird_boot_pending = false;
+ 	WRITE_ONCE(sw_type, HMBIRD_SWITCH_PROC);
+-	ret = hmbird_ctrl(value);
++	ret = value == READ_ONCE(scx_enable) ? 0 : hmbird_ctrl(value);
++	mutex_unlock(&hmbird_boot_lock);
+ 	return ret ? ret : (ssize_t)count;
+ }
+ HMBIRD_PROC_OPS(scx_enable, hmbird_common_open, scx_enable_proc_write);
+@@ -644,6 +767,14 @@
+ 					&hmbird_common_proc_ops,
+ 					&cluster_separate);
+ 
++	if (register_pm_notifier(&hmbird_pm_notifier))
++		return -EINVAL;
++	if (of_machine_is_compatible("qcom,sun") || of_machine_is_compatible("qcom,sunp"))
++		return register_module_notifier(&hmbird_boot_notifier);
++
++	/* Standalone OGKI platforms need no external scheduler module. */
++	WRITE_ONCE(hmbird_provider_ready, true);
++	queue_delayed_work(system_unbound_wq, &hmbird_boot_work, 2 * HZ);
+ 	return 0;
+ }
+ 
+--- a/include/linux/sched/hmbird_version.h
++++ b/include/linux/sched/hmbird_version.h
+@@ -8,6 +8,14 @@
+ #include <linux/of.h>
+ #include <linux/string.h>
+ #include <linux/printk.h>
++
++#ifdef CONFIG_HMBIRD_SCHED
++void hmbird_hotplug_pause(void);
++void hmbird_hotplug_resume(bool end_pause);
++#else
++static inline void hmbird_hotplug_pause(void) { }
++static inline void hmbird_hotplug_resume(bool end_pause) { }
++#endif
+ 
+ enum hmbird_version {
+ 	HMBIRD_UNINIT,
+--- a/kernel/cpu.c
++++ b/kernel/cpu.c
+@@ -10,6 +10,7 @@
+ #include <linux/notifier.h>
+ #include <linux/sched/signal.h>
+ #include <linux/sched/hotplug.h>
++#include <linux/sched/hmbird_version.h>
+ #include <linux/sched/isolation.h>
+ #include <linux/sched/task.h>
+ #include <linux/sched/smt.h>
+@@ -1490,9 +1491,11 @@
+ {
+ 	int err;
+ 
++	hmbird_hotplug_pause();
+ 	cpu_maps_update_begin();
+ 	err = cpu_down_maps_locked(cpu, target);
+ 	cpu_maps_update_done();
++	hmbird_hotplug_resume(true);
+ 	return err;
+ }
+ 
+@@ -1528,6 +1531,7 @@
+ 	unsigned int cpu;
+ 	int error;
+ 
++	hmbird_hotplug_pause();
+ 	cpu_maps_update_begin();
+ 
+ 	/*
+@@ -1727,7 +1731,11 @@
+  */
+ int cpu_device_up(struct device *dev)
+ {
+-	return cpu_up(dev->id, CPUHP_ONLINE);
++	int ret = cpu_up(dev->id, CPUHP_ONLINE);
++
++	if (!ret)
++		hmbird_hotplug_resume(false);
++	return ret;
+ }
+ 
+ int add_cpu(unsigned int cpu)

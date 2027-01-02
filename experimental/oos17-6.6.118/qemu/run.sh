@@ -24,6 +24,7 @@ sha256sum --check "$src/modules.sha256"
 
 probe="$src/$mode-init.c"
 flags=()
+if [[ $mode == smoke && ${R7_DEFAULTS:-0} == 1 ]]; then flags=(-DPROBE_R7); fi
 if [[ $mode == fq-pie ]]; then
   probe="$src/pie-init.c"
   flags=(-DPROBE_FQ_PIE)

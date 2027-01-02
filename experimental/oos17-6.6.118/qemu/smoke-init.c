@@ -42,7 +42,11 @@ int main(void)
 	check(read_text("/proc/sys/kernel/osrelease") > 0 &&
 	      contains("6.6.118-android15-8-Liki4Kernel-4k"), "kernel release");
 	check(read_text("/sys/kernel/security/lsm") > 0 && contains("baseband_guard"), "Baseband Guard registered");
+#ifdef PROBE_R7
+	check(read_text("/proc/sdp900ma") > 0 && contains("enabled=1"), "SDP enabled by default");
+#else
 	check(read_text("/proc/sdp900ma") > 0 && contains("enabled=0"), "SDP is opt-in");
+#endif
 	check(read_text("/proc/sys/net/ipv4/tcp_available_congestion_control") > 0 && contains("bbr"), "stock BBR");
 	int n = read_text("/sys/class/misc/ntsync/dev");
 	char *sep = strchr(buf, ':');

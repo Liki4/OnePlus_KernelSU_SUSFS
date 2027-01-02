@@ -18,11 +18,13 @@ The normal A15/A16 release matrix covers the five targets above.
 
 ### OOS 17: CPH2653 EX01
 
-The [final r6 baseline](docs/2026-12-26-oos17-300-changelog.md) is the exact
-`A17_300_202` AK3 tested on `17.0.2.300(EX01)`. It retains the `r6-rc1`
+The [stable r7 baseline](docs/OOS17-R7-RC1-TEST.md) is the exact
+`A17_300_202` AK3 tested on `17.0.2.300(EX01)`. It retains the `r7-rc1`
 filename for traceability. It uses GKI r43 with the r43 and r37 public module
-signers, Clang 20, ThinLTO, Oryon tuning and BBRv3 by default. Both `.300`
-and `.202` passed the 52-module guest checks; only `.300` was phone-tested
+signers, Clang 20, ThinLTO, Oryon tuning and BBRv3 by default. It adds ADIOS,
+OGKI HMBIRD auto-start, a wired ADB endpoint gate and an SDP 900 mA request.
+The [dual-signer r6](docs/2026-12-26-oos17-300-changelog.md) remains the rollback.
+Both `.300` and `.202` passed the 52-module guest checks; only `.300` was phone-tested
 with this ZIP. Use Kernel Flasher on the **active slot** of the matching
 running firmware. A `.202`-only AK3 is **not** suitable for `.300`.
 

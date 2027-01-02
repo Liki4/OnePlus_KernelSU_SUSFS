@@ -1,0 +1,143 @@
+--- a/block/elevator.c
++++ b/block/elevator.c
+@@ -572,6 +572,13 @@
+ 	if (q->tag_set->flags & BLK_MQ_F_NO_SCHED_BY_DEFAULT)
+ 		return NULL;
+ 
++	if (IS_ENABLED(CONFIG_MQ_IOSCHED_DEFAULT_ADIOS)) {
++		struct elevator_type *adios = elevator_find_get(q, "adios");
++
++		if (adios)
++			return adios;
++	}
++
+ 	if (q->nr_hw_queues != 1 &&
+ 	    !blk_mq_is_shared_tags(q->tag_set->flags))
+ 		return NULL;
+--- a/drivers/misc/Kconfig
++++ b/drivers/misc/Kconfig
+@@ -608,7 +608,7 @@
+ 	      qcom,input_current_usb_ma = <500>  ->  <900>
+ 
+ 	  V2 (oplus_chg_v2.ko), oplus,wired node:
+-	      oplus_spec,input-power-mw entry 1 (SDP) = 2500 -> 4500 mW
++	      oplus_spec,input-power-mw entry 1 (SDP) = 2250/2500 -> 4500 mW
+ 	      (4500 mW / 5 V = 900 mA)
+ 
+ 	  Each loader then runs its own, unmodified algorithm and reports 900
+@@ -617,9 +617,7 @@
+ 	  ibat limit all still apply, because they still take the minimum
+ 	  after the request.  The V1 AICL ladder settles on the 1000 mA step.
+ 
+-	  If a framework's node lacks the property entirely, the whole default
+-	  table is installed rather than a stub: a short array would be
+-	  overwritten by the vendor's own default_config fallback.
++	  Missing or unrecognized limits are left alone.
+ 
+ 	  Only the SDP values are touched.  Dedicated chargers (DCP), CDP, PD
+ 	  and VOOC keep their own properties and table entries; so does a
+@@ -634,8 +632,7 @@
+ 	  which reports the live device-tree values and flags anything that
+ 	  was not applied.
+ 
+-	  This leaves the stock device tree untouched by default.
+-	  Boot with "oplus_sdp_900ma=1" to opt in on a suitable port.
++	  Enabled by default. Boot with oplus_sdp_900ma=0 for stock limits.
+ 
+ 	  This is non-spec behaviour: USB 2.0 SDP is 500 mA, USB 3.x SDP is
+ 	  900 mA.  Only enable it if your port and cable can supply it.
+--- a/drivers/misc/oplus_sdp_900ma.c
++++ b/drivers/misc/oplus_sdp_900ma.c
+@@ -124,8 +124,8 @@
+  * ===========================================================================
+  * Boot parameter
+  * ===========================================================================
+- *     oplus_sdp_900ma=0      disabled (default)
+- *     oplus_sdp_900ma=1      explicitly enable on a suitable port
++ *     oplus_sdp_900ma=0      disabled
++ *     oplus_sdp_900ma=1      enabled (default)
+  */
+ 
+ /*
+@@ -181,7 +181,7 @@
+ #define V2_SDP_MW_FLOOR	2500		/* stock value, must be below target */
+ 
+ /*
+- * Preserve the original power limits unless explicitly requested at boot.
++ * Keep the boot opt-out; never change the live charger after probe.
+  *
+  * NOT __initdata: sdp900ma_show() reads it from /proc long after
+  * free_initmem() has returned this section to the page allocator.  That is a
+@@ -190,7 +190,7 @@
+  *     section mismatch in reference: sdp900ma_show (.text) ->
+  *         oplus_sdp_900ma (.init.data)
+  */
+-static bool oplus_sdp_900ma;
++static bool oplus_sdp_900ma = true;
+ 
+ static int __init oplus_sdp_900ma_setup(char *str)
+ {
+@@ -274,8 +274,10 @@
+ 	if (of_property_read_u32(np, V1_PROP_CHG, &chg_ma))
+ 		chg_ma = 0;
+ 
+-	if (chg_ma && usb_ma >= chg_ma) {
+-		pr_notice("V1 %pOF: skipped, SDP limit %u >= charger limit %u mA\n",
++	if (!had || (usb_ma != 450 && usb_ma != 500))
++		return 0;
++	if (chg_ma && chg_ma < V1_SDP_MA) {
++		pr_notice("V1 %pOF: skipped, SDP %u mA, charger cap %u mA\n",
+ 			  np, usb_ma, chg_ma);
+ 		return 0;
+ 	}
+@@ -367,7 +369,7 @@
+ {
+ 	__be32 v2_prop_value[V2_MAX_WORDS];
+ 	struct property *pp;
+-	u32 after = 0;
++	u32 before, after = 0;
+ 	int words, rc;
+ 
+ 	pp = of_find_property(np, V2_PROP_POWER, NULL);
+@@ -387,7 +389,8 @@
+ 
+ 		/* keep the length the overlay gave it; touch only the SDP slot */
+ 		memcpy(v2_prop_value, pp->value, pp->length);
+-		if (v2_prop_value[V2_MODE_SDP] != cpu_to_be32(V2_SDP_MW_FLOOR)) {
++		before = be32_to_cpu(v2_prop_value[V2_MODE_SDP]);
++		if (before != 2250 && before != V2_SDP_MW_FLOOR) {
+ 			pr_notice("V2 %pOF: skipped, %s[%d] is already %u mW\n",
+ 				  np, V2_PROP_POWER, V2_MODE_SDP,
+ 				  be32_to_cpu(v2_prop_value[V2_MODE_SDP]));
+@@ -398,21 +401,7 @@
+ 		rc = replace_prop(np, V2_PROP_POWER, v2_prop_value,
+ 				  pp->length);
+ 	} else {
+-		/*
+-		 * Absent.  Publish the whole table, not just the first two
+-		 * entries: a short property would be accepted at parse time
+-		 * and then replaced wholesale by default_config.
+-		 */
+-		static const u32 full_default[V2_MODES] = {
+-			V2_SDP_MW_FLOOR, V2_SDP_MW, 7500, 10000, 18000, 18000,
+-			18000, 36000, 36000
+-		};
+-
+-		for (words = 0; words < V2_MODES; words++)
+-			v2_prop_value[words] = cpu_to_be32(full_default[words]);
+-
+-		rc = replace_prop(np, V2_PROP_POWER, v2_prop_value,
+-				  V2_MODES * sizeof(u32));
++		return 0;
+ 	}
+ 
+ 	if (rc) {
+@@ -428,7 +417,7 @@
+ 	}
+ 
+ 	pr_warn("V2 %pOF: %s[%d] %u -> %u mW, i.e. %u mA at %d mV\n", np,
+-		V2_PROP_POWER, V2_MODE_SDP, V2_SDP_MW_FLOOR, after,
++		V2_PROP_POWER, V2_MODE_SDP, before, after,
+ 		after * 1000 / V2_VBUS_5V_MV, V2_VBUS_5V_MV);
+ 
+ 	return 1;

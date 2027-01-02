@@ -664,14 +664,35 @@ class VerifyKsunSusfsTest(unittest.TestCase):
             with self.subTest(profile=profile), self.assertRaises(ValueError):
                 self.run_verify(config, profile=profile, append_rows=self.USERNS_ROWS)
 
-    def test_r6_is_not_interchangeable_with_phone_tested_r5(self):
-        profile = 'ksun-susfs-r6-rc1'
+    def r6_config(self):
         cfg = self.r5_config().replace('180000', '200000').replace(
             '18.0.0 r510928', '20.0.0 r547379').replace(
             'CONFIG_LTO_NONE=y', 'CONFIG_LTO_CLANG_THIN=y').replace(
             'CONFIG_DEFAULT_CUBIC=y', 'CONFIG_DEFAULT_BBR3=y').replace(
             'CONFIG_DEFAULT_TCP_CONG="cubic"', 'CONFIG_DEFAULT_TCP_CONG="bbr3"')
         cfg += 'CONFIG_TCP_CONG_CUBIC=y\nCONFIG_LTO_CLANG=y\nCONFIG_CC_OPTIMIZE_FOR_PERFORMANCE=y\n'
+        return cfg
+
+    def test_r7_requires_all_defaults_and_preserves_r6_gates(self):
+        profile = 'ksun-susfs-r7-rc1'
+        cfg = self.r6_config().replace('CONFIG_IP_SET_MAX=256', 'CONFIG_IP_SET_MAX=65534')
+        added = ('CONFIG_USBADB_GATE=y', 'CONFIG_USB_F_FS=y', 'CONFIG_MQ_IOSCHED_ADIOS=y',
+                 'CONFIG_MQ_IOSCHED_DEFAULT_ADIOS=y')
+        cfg += '\n'.join(added) + '\n'
+        self.run_verify(cfg, profile=profile, append_rows=self.USERNS_ROWS)
+        for item in added + ('CONFIG_DEFAULT_BBR3=y', 'CONFIG_MODULE_SIG_PROTECT=y',
+                             'CONFIG_HMBIRD_SCHED=y', 'CONFIG_IP_SET_MAX=65534',
+                             'CONFIG_OPLUS_SDP_900MA=y', 'CONFIG_ARM64_ERRATUM_4118414=y'):
+            with self.subTest(item=item), self.assertRaises(ValueError):
+                self.run_verify(cfg.replace(item, ''), profile=profile, append_rows=self.USERNS_ROWS)
+        with self.assertRaises(ValueError):
+            self.run_verify(self.r6_config(), profile=profile, append_rows=self.USERNS_ROWS)
+        with self.assertRaises(ValueError):
+            self.run_verify(cfg, profile='ksun-susfs-r6-rc1', append_rows=self.USERNS_ROWS)
+
+    def test_r6_is_not_interchangeable_with_phone_tested_r5(self):
+        profile = 'ksun-susfs-r6-rc1'
+        cfg = self.r6_config()
         self.run_verify(cfg, profile=profile, append_rows=self.USERNS_ROWS)
         for bad in (self.r5_config(), cfg.replace('r547379', 'r510928'),
                     cfg.replace('CONFIG_CFI_CLANG=y', ''), cfg.replace('CLANG_THIN=y', 'CLANG_FULL=y'),

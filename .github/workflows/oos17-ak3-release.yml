@@ -36,15 +36,15 @@ jobs:
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           persist-credentials: false
-      - name: Build r6 AK3 zip
+      - name: Build stable r7 AK3 zip
         run: |
           bash experimental/oos17-6.6.118/build-release-ak3.sh \
-            "$RUNNER_TEMP/r6-work" "$RUNNER_TEMP/r6-dist"
+            "$RUNNER_TEMP/r7-work" "$RUNNER_TEMP/r7-dist" r7
       - name: Upload AK3 zip
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: oos17-r6-ak3
-          path: ${{ runner.temp }}/r6-dist/*.zip
+          name: oos17-r7-ak3
+          path: ${{ runner.temp }}/r7-dist/*.zip
           if-no-files-found: error
           compression-level: 0
 
@@ -65,7 +65,7 @@ jobs:
       - name: Download built AK3 zip
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
         with:
-          name: oos17-r6-ak3
+          name: oos17-r7-ak3
           path: ${{ runner.temp }}/ak3-release
       - name: Publish v2.4.0-r5
         env:

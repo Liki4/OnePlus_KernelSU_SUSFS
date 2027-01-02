@@ -2,14 +2,14 @@
 
 **Verdict: do not reuse the A16 ZIP as an OOS 17 release.** Its installer
 accepts the stock boot version, but the reference system modules are not
-all ABI-compatible. For the active-slot r6 package, see the [verified .300 baseline](docs/2026-12-26-oos17-300-changelog.md). Earlier candidate instructions below are historical. The original three images were supplied as
+all ABI-compatible. For the stable active-slot r7 package, see the [verified .300 baseline](docs/OOS17-R7-RC1-TEST.md). Earlier candidate instructions below are historical. The original three images were supplied as
 CPH2653_17.0.0.102; the `.202` findings below use a separate verified OTA.
 
 | Global OTA (CPH2653) | Evidence | Support |
 | --- | --- | --- |
 | `17.0.0.102(EX01)` | Stock boot, vendor boot and vendor DLKM inspected; Google build 15863337 matches the boot kernel byte for byte. | Experimental reference; no device boot test. |
 | `17.0.1.202(EX01)` | Verified all four images against the OTA manifest; the kernel matches `.102`. All 96 system modules match Google build 15863337 by name and SHA-256. | The tester reports KernelSU-Next and SUSFS v2.4.0 working on a physical phone with `ksun-susfs`. The separate `features-guard` profile is QEMU-tested only. |
-| `17.0.2.300(EX01)` | Inspected `firmware/CPH2649IN_17.0.2.300_H.10` (`system_dlkm`, `vendor_dlkm`, `vendor_boot`, `dtbo`); all four match the live `CPH2653_17.0.2.300(EX01)` `_b` partitions byte-for-byte. Boot kernel matches Google build 16683816 (`android15-6.6-2026-01_r43`, `cfe96e1b603c6dbc4e916e54e30ef4b984326e0a`) byte-for-byte. | The local dual-signer r6 was verified on the phone; this result does not apply to subsequent CI builds. |
+| `17.0.2.300(EX01)` | Inspected `firmware/CPH2649IN_17.0.2.300_H.10` (`system_dlkm`, `vendor_dlkm`, `vendor_boot`, `dtbo`); all four match the live `CPH2653_17.0.2.300(EX01)` `_b` partitions byte-for-byte. Boot kernel matches Google build 16683816 (`android15-6.6-2026-01_r43`, `cfe96e1b603c6dbc4e916e54e30ef4b984326e0a`) byte-for-byte. | The local dual-signer r7 and previous r6 were verified on the phone; this result does not apply to subsequent CI builds. |
 
 For [`.202` GLO](https://community.oneplus.com/thread/2261370158842904579),
 the vendor update service identifies the target as `CPH2653_11.H.08_3080_202611130254`.
@@ -442,7 +442,7 @@ By contrast, `pack-boot.py` strips all stale AVB markers for standalone
 
 #### Historical r1 only: pre-reboot inactive-slot flashing, verification and recovery
 
-**Not for r6:** the dual-signer r6 AK3 refuses inactive slots and OTA postinstall.
+**Not for r6 or r7:** the dual-signer AK3 refuses inactive slots and OTA postinstall.
 
 This runbook is for a rooted OOS 16 `.600` installation with the `.202`
 OTA already present on the inactive slot. It is not evidence that the

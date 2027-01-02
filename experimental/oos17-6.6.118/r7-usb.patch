@@ -1,0 +1,293 @@
+diff --git a/drivers/usb/gadget/Kconfig b/drivers/usb/gadget/Kconfig
+--- a/drivers/usb/gadget/Kconfig
++++ b/drivers/usb/gadget/Kconfig
+@@ -192,6 +192,16 @@
+ config USB_F_FS
+ 	tristate
+ 
++config USBADB_GATE
++	bool "Gate Android FunctionFS ADB data on a stable USB configuration"
++	depends on USB_F_FS=y && 64BIT
++	default y
++	help
++	  Admit bulk I/O on the adb FunctionFS mount only after a stable
++	  host configuration. Reject submissions spanning a disconnect.
++	  This does not change USB modes, adbd or Android authorization.
++	  Set usb_f_fs.usbadb_gate=0 to use stock FunctionFS behavior.
++
+ config USB_F_UAC1
+ 	tristate
+ 
+diff --git a/drivers/usb/gadget/function/f_fs.c b/drivers/usb/gadget/function/f_fs.c
+--- a/drivers/usb/gadget/function/f_fs.c
++++ b/drivers/usb/gadget/function/f_fs.c
+@@ -38,10 +38,11 @@
+ 
+ #include "u_fs.h"
+ #include "u_f.h"
+ #include "u_os_desc.h"
+ #include "configfs.h"
++#include "usbadb_gate.h"
+ 
+ #define FUNCTIONFS_MAGIC	0xa647361 /* Chosen by a honest dice roll ;) */
+ 
+ /* Reference counter handling */
+ static void ffs_data_get(struct ffs_data *ffs);
+@@ -379,10 +380,11 @@
+ 			if (ret) {
+ 				ffs->state = FFS_CLOSING;
+ 				break;
+ 			}
+ 
++			usbadb_new_session(ffs);
+ 			ffs->state = FFS_ACTIVE;
+ 			mutex_unlock(&ffs->mutex);
+ 
+ 			ret = ffs_ready(ffs);
+ 			if (ret < 0) {
+@@ -483,10 +485,12 @@
+ 
+ 	memset(events, 0, size);
+ 
+ 	do {
+ 		events[i].type = ffs->ev.types[i];
++		if (events[i].type == FUNCTIONFS_ENABLE)
++			usbadb_deliver(ffs);
+ 		if (events[i].type == FUNCTIONFS_SETUP) {
+ 			events[i].u.setup = ffs->ev.setup;
+ 			ffs->setup_state = FFS_SETUP_PENDING;
+ 		}
+ 	} while (++i < n);
+@@ -944,19 +948,27 @@
+ 	struct ffs_epfile *epfile = file->private_data;
+ 	struct usb_request *req;
+ 	struct ffs_ep *ep;
+ 	char *data = NULL;
+ 	ssize_t ret, data_len = -EINVAL;
++	u64 ticket = 0;
+ 	int halt;
+ 
+ 	/* Are we still active? */
+ 	if (WARN_ON(epfile->ffs->state != FFS_ACTIVE))
+ 		return -ENODEV;
+ 
++	/* Never delay ep0, binding, or the gadget setup callback. */
++	ret = usbadb_admit(epfile->ffs, file->f_flags & O_NONBLOCK, &ticket);
++	if (ret)
++		return ret;
++
+ 	/* Wait for endpoint to be enabled */
+ 	ep = epfile->ep;
+ 	if (!ep) {
++		if (ticket)
++			return -ESHUTDOWN;
+ 		if (file->f_flags & O_NONBLOCK)
+ 			return -EAGAIN;
+ 
+ 		ret = wait_event_interruptible(
+ 				epfile->ffs->wait, (ep = epfile->ep));
+@@ -998,11 +1010,11 @@
+ 		 */
+ 		gadget = epfile->ffs->gadget;
+ 
+ 		spin_lock_irq(&epfile->ffs->eps_lock);
+ 		/* In the meantime, endpoint got disabled or changed. */
+-		if (epfile->ep != ep) {
++		if (epfile->ep != ep || usbadb_stale(ticket)) {
+ 			ret = -ESHUTDOWN;
+ 			goto error_lock;
+ 		}
+ 		data_len = iov_iter_count(&io_data->data);
+ 		/*
+@@ -1018,20 +1030,22 @@
+ 		data = ffs_alloc_buffer(io_data, data_len);
+ 		if (!data) {
+ 			ret = -ENOMEM;
+ 			goto error_mutex;
+ 		}
++		/* Error paths, including a link change, use ffs_free_buffer(). */
++		io_data->buf = data;
+ 		if (!io_data->read &&
+ 		    !copy_from_iter_full(data, data_len, &io_data->data)) {
+ 			ret = -EFAULT;
+ 			goto error_mutex;
+ 		}
+ 	}
+ 
+ 	spin_lock_irq(&epfile->ffs->eps_lock);
+ 
+-	if (epfile->ep != ep) {
++	if (epfile->ep != ep || usbadb_stale(ticket)) {
+ 		/* In the meantime, endpoint got disabled or changed. */
+ 		ret = -ESHUTDOWN;
+ 	} else if (halt) {
+ 		ret = usb_ep_set_halt(ep->ep);
+ 		if (!ret)
+@@ -1062,12 +1076,10 @@
+ 			req->buf = data;
+ 			req->num_sgs = 0;
+ 		}
+ 		req->length = data_len;
+ 
+-		io_data->buf = data;
+-
+ 		init_completion(&io_data->done);
+ 		req->context  = io_data;
+ 		req->complete = ffs_epfile_io_complete;
+ 
+ 		ret = usb_ep_queue(ep->ep, req, GFP_ATOMIC);
+@@ -1113,11 +1125,10 @@
+ 			req->buf = data;
+ 			req->num_sgs = 0;
+ 		}
+ 		req->length = data_len;
+ 
+-		io_data->buf = data;
+ 		io_data->ep = ep->ep;
+ 		io_data->req = req;
+ 		io_data->ffs = epfile->ffs;
+ 
+ 		req->context  = io_data;
+@@ -1907,10 +1918,12 @@
+ 	struct ffs_epfile *epfile;
+ 	unsigned short count;
+ 	unsigned long flags;
+ 
+ 	spin_lock_irqsave(&func->ffs->eps_lock, flags);
++	if (usbadb_link(func->ffs, false))
++		wake_up_interruptible(&func->ffs->wait);
+ 	count = func->ffs->eps_count;
+ 	epfile = func->ffs->epfiles;
+ 	ep = func->eps;
+ 	while (count--) {
+ 		/* pending requests get nuked */
+@@ -2744,10 +2757,12 @@
+ 				pr_vdebug("purging event %d\n", *ev);
+ 		ffs->ev.count = out - ffs->ev.types;
+ 	}
+ 
+ 	pr_vdebug("adding event %d\n", type);
++	if (type == FUNCTIONFS_ENABLE)
++		usbadb_link(ffs, true);
+ 	ffs->ev.types[ffs->ev.count++] = type;
+ 	wake_up_locked(&ffs->ev.waitq);
+ 	if (ffs->ffs_eventfd)
+ 		eventfd_signal(ffs->ffs_eventfd, 1);
+ }
+diff --git a/drivers/usb/gadget/function/usbadb_gate.h b/drivers/usb/gadget/function/usbadb_gate.h
+new file mode 100644
+--- /dev/null
++++ b/drivers/usb/gadget/function/usbadb_gate.h
+@@ -0,0 +1,112 @@
++/* SPDX-License-Identifier: GPL-2.0+ */
++#ifndef __FUNCTIONFS_USBADB_GATE_H
++#define __FUNCTIONFS_USBADB_GATE_H
++
++#ifdef CONFIG_USBADB_GATE
++/*
++ * FunctionFS exclusively acquires each named instance. Only the Android
++ * "adb" mount participates. set_alt enables its endpoints on the host's
++ * configuration request; disable also covers reset and unbind. Suspend
++ * leaves the configuration intact. No dependence on adbd changing mode.
++ *
++ * adbd opens bulk fds before reading ENABLE. It starts one worker on
++ * the first ENABLE, then closes all fds and writes fresh descriptors
++ * for the next connection. Never let a second ENABLE rearm that worker.
++ * The event lock serializes ENABLE enqueue and dequeue, so an unread
++ * event coalesced by FunctionFS does not pin a superseded generation.
++ */
++static u64 usbadb_generation;
++static u64 usbadb_session;
++static ktime_t usbadb_ready;
++static bool usbadb_gate = true;
++module_param(usbadb_gate, bool, 0644);
++
++static bool usbadb_stale(u64 ticket)
++{
++	return ticket && (!smp_load_acquire(&usbadb_ready) ||
++			  ticket != READ_ONCE(usbadb_generation));
++}
++
++static int usbadb_status_get(char *buf, const struct kernel_param *kp)
++{
++	u64 session = smp_load_acquire(&usbadb_session);
++	const char *state;
++
++	if (!READ_ONCE(usbadb_gate))
++		state = "bypass";
++	else if (!session || usbadb_stale(session))
++		state = "closed";
++	else
++		state = ktime_get() < READ_ONCE(usbadb_ready) ? "settling" : "open";
++	return sysfs_emit(buf, "%s\n", state);
++}
++
++static const struct kernel_param_ops usbadb_status_ops = {
++	.get = usbadb_status_get,
++};
++module_param_cb(usbadb_status, &usbadb_status_ops, NULL, 0444);
++
++/* New descriptor set, before FFS_ACTIVE and before any ENABLE. */
++static void usbadb_new_session(struct ffs_data *ffs)
++{
++	if (!strcmp(ffs->dev_name, "adb"))
++		WRITE_ONCE(usbadb_session, 0);
++}
++
++/* Called under ev.waitq.lock while removing the event from the queue. */
++static void usbadb_deliver(struct ffs_data *ffs)
++{
++	if (!strcmp(ffs->dev_name, "adb") && !READ_ONCE(usbadb_session))
++		smp_store_release(&usbadb_session, usbadb_generation);
++}
++
++/* Enable when queued under ev.waitq.lock, close under eps_lock before
++ * disabling endpoints. Keep tracking edges even with the gate bypassed.
++ */
++static bool usbadb_link(struct ffs_data *ffs, bool up)
++{
++	if (strcmp(ffs->dev_name, "adb"))
++		return false;
++
++	if (up)
++		WRITE_ONCE(usbadb_generation, usbadb_generation + 1);
++	smp_store_release(&usbadb_ready, up ? ktime_add_ms(ktime_get(), 40) : 0);
++	return true;
++}
++
++static int usbadb_admit(struct ffs_data *ffs, bool nonblock, u64 *ticket)
++{
++	ktime_t remaining;
++	int ret;
++
++	*ticket = 0;
++	if (!READ_ONCE(usbadb_gate) || strcmp(ffs->dev_name, "adb"))
++		return 0;
++
++	*ticket = smp_load_acquire(&usbadb_session);
++	if (!*ticket || usbadb_stale(*ticket))
++		return -ESHUTDOWN;
++	remaining = READ_ONCE(usbadb_ready) - ktime_get();
++	if (remaining <= 0)
++		return 0;
++	if (nonblock)
++		return -EAGAIN;
++
++	/* Bounded, interruptible and before taking any endpoint locks. */
++	ret = wait_event_interruptible_hrtimeout(ffs->wait,
++				usbadb_stale(*ticket), remaining);
++	if (ret == -ETIME)
++		return 0;
++	return ret ? -EINTR : -ESHUTDOWN;
++}
++#else
++static inline void usbadb_new_session(struct ffs_data *ffs) { }
++static inline void usbadb_deliver(struct ffs_data *ffs) { }
++static inline bool usbadb_link(struct ffs_data *ffs, bool up) { return false; }
++static inline bool usbadb_stale(u64 ticket) { return false; }
++static inline int usbadb_admit(struct ffs_data *ffs, bool nonblock, u64 *ticket)
++{
++	return 0;
++}
++#endif
++#endif

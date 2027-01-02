@@ -25,6 +25,7 @@ R4 = "ksun-susfs-r4-rc1"
 R4_USERNS = R4 + "-userns"
 R5 = "ksun-susfs-r5-rc1"
 R6 = "ksun-susfs-r6-rc1"
+R7 = "ksun-susfs-r7-rc1"
 R2_PROFILES = (R2, TTL_HL, IPSET, NAT6, R3, R4)
 NAT6_KEYS = {"CONFIG_IP6_NF_NAT", "CONFIG_IP6_NF_TARGET_MASQUERADE"}
 TTL_HL_KEYS = {
@@ -94,7 +95,7 @@ BASELINE_DISABLED = (
 def verify(image, symvers, profile="baseline", config_out=None):
     display_profile = profile
     # Both use the R4-on config, tag and exact 9,468 + 6 export gates.
-    userns = profile in (R4_USERNS, R5, R6)
+    userns = profile in (R4_USERNS, R5, R6, R7)
     if userns:
         profile = R4
     binary = image.read_bytes()
@@ -134,6 +135,11 @@ def verify(image, symvers, profile="baseline", config_out=None):
             required.add("# CONFIG_NET_EMATCH_IPSET is not set")
     if profile in (IPSET, R3, R4):
         ipset_options = set(FEATURES.with_name("ipset.fragment").read_text().splitlines())
+        if display_profile == R7:
+            ipset_options.remove("CONFIG_IP_SET_MAX=256")
+            ipset_options.add("CONFIG_IP_SET_MAX=65534")
+            required.update(("CONFIG_USBADB_GATE=y", "CONFIG_USB_F_FS=y",
+                             "CONFIG_MQ_IOSCHED_ADIOS=y", "CONFIG_MQ_IOSCHED_DEFAULT_ADIOS=y"))
         required.update(ipset_options)
     if profile == R4:
         r4_lines = FEATURES.with_name("r4.fragment").read_text().splitlines()
@@ -184,14 +190,14 @@ def verify(image, symvers, profile="baseline", config_out=None):
             forbidden.difference_update(line.partition("=")[0] for line in r4_lines)
         if active.intersection(forbidden):
             raise ValueError("feature options enabled in stock-like profile")
-    if display_profile in ("features-bbr3", R5, R6):
+    if display_profile in ("features-bbr3", R5, R6, R7):
         required.update(FEATURES.with_name("bbr3.fragment").read_text().splitlines())
     elif re.search(r"^CONFIG_TCP_CONG_BBR3=[ym]$", config, re.M):
         raise ValueError("unexpected BBRv3 in the stock-networking profile")
-    if display_profile in (R5, R6):
+    if display_profile in (R5, R6, R7):
         required.add("CONFIG_HMBIRD_SCHED=y")
     compiler = "r510928"
-    if display_profile == R6:
+    if display_profile in (R6, R7):
         compiler = "r547379"
         required.difference_update(("CONFIG_CLANG_VERSION=180000", "CONFIG_LTO_NONE=y",
                                     "CONFIG_DEFAULT_CUBIC=y", 'CONFIG_DEFAULT_TCP_CONG="cubic"'))
@@ -232,7 +238,7 @@ def verify(image, symvers, profile="baseline", config_out=None):
     if fingerprint != SYMVERS:
         raise ValueError(f"export table differs from build 16683816 ({fingerprint})")
     if profile in (R3, R4) and b'v3.4.2\0' not in binary:
-        if display_profile in (R5, R6):
+        if display_profile in (R5, R6, R7):
             raise ValueError(f'missing KSUN v3.4.2 release tag in {display_profile} Image')
         if profile == R4:
             raise ValueError('missing KSUN v3.4.2 release tag in r4 Image')
@@ -249,7 +255,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("image", type=Path)
     parser.add_argument("symvers", type=Path)
-    parser.add_argument("--profile", choices=("baseline", "features", "features-guard", "features-bbr3") + ROOT_PROFILES + (R4_USERNS, R5, R6), default="baseline")
+    parser.add_argument("--profile", choices=("baseline", "features", "features-guard", "features-bbr3") + ROOT_PROFILES + (R4_USERNS, R5, R6, R7), default="baseline")
     parser.add_argument("--config-out", type=Path)
     args = parser.parse_args()
     try:

@@ -1,12 +1,15 @@
 #!/usr/bin/env bash
-# Hosted-style r6-rc1 AK3 release build: fresh workdir/distdir only, absolute paths.
+# OOS 17 AK3 release build (r7 stable, r6 rollback): fresh workdir/distdir only, absolute paths.
 # Produces exactly one AK3 zip; no boot.img, no QEMU, no packaging beyond the zip.
 set -euo pipefail
 
-if [[ $# != 2 ]]; then
-  echo "Usage: bash build-release-ak3.sh FRESH_WORKDIR FRESH_DISTDIR" >&2
+if [[ $# != 2 && $# != 3 ]]; then
+  echo "Usage: bash build-release-ak3.sh FRESH_WORKDIR FRESH_DISTDIR [r6|r7]" >&2
   exit 2
 fi
+version=${3:-r7}
+[[ $version == r6 || $version == r7 ]] || { echo 'expected r6 or r7' >&2; exit 2; }
+profile=ksun-susfs-$version-rc1
 [[ $1 == /* && $2 == /* && ! -L $1 && ! -L $2 ]] || { echo 'expected absolute non-symlink paths' >&2; exit 2; }
 work=$(realpath -m -- "$1")
 dist=$(realpath -m -- "$2")
@@ -80,6 +83,9 @@ bash "$T/apply-r4.sh" "$s"
 bash "$T/apply-r5-bbr3.sh" "$s"
 bash "$T/apply-r5-hmbird.sh" --apply "$s"
 patch -d "$s" -p1 --forward --batch --fuzz=0 < "$T/r6-counted-by-genksyms.patch"
+if [[ $version == r7 ]]; then
+  bash "$T/apply-r7.sh" "$s"
+fi
 cp "$T/gki-module-signer.pem" "$s/certs/op13-r43.pem"
 mv "$s/.git" "$work/common.git"
 
@@ -92,9 +98,17 @@ printf '%s\n' '-android15-8' > "$out/localversion.liki4"
 "$s/scripts/config" --file "$out/.config" -d LTO_NONE -e LTO_CLANG_THIN -d DEFAULT_CUBIC -e DEFAULT_BBR3 \
     --set-str SYSTEM_TRUSTED_KEYS certs/op13-r43.pem
 
+if [[ $version == r7 ]]; then
+  "$s/scripts/config" --file "$out/.config" -e MQ_IOSCHED_ADIOS -e MQ_IOSCHED_DEFAULT_ADIOS \
+    -e USBADB_GATE --set-val IP_SET_MAX 65534
+fi
+
 export PATH="$tc/bin:$PATH"
 export LC_ALL=C TZ=UTC KBUILD_BUILD_USER=builder KBUILD_BUILD_HOST=local KBUILD_BUILD_VERSION=1
 export KBUILD_BUILD_TIMESTAMP='Sat Dec 26 03:29:02 UTC 2026'
+if [[ $version == r7 ]]; then
+  export KBUILD_BUILD_VERSION=7 KBUILD_BUILD_TIMESTAMP='Mon Dec 28 02:30:00 UTC 2026'
+fi
 export KCFLAGS='-mtune=oryon-1 -mllvm -regalloc-enable-advisor=release'
 
 cat > "$work/target-ld" <<'WRAP'
@@ -110,11 +124,12 @@ k=(make -C "$s" O="$out" ARCH=arm64 LLVM=1 LLVM_IAS=1 LD="$work/target-ld" -j5)
 # --- verification gates ---
 release=$(cat "$out/include/config/kernel.release")
 test "$release" = '6.6.118-android15-8-Liki4Kernel-4k' || { echo "release mismatch: $release" >&2; exit 1; }
-python3 "$T/verify.py" "$out/arch/arm64/boot/Image" "$out/Module.symvers" --profile ksun-susfs-r6-rc1
+python3 "$T/verify.py" "$out/arch/arm64/boot/Image" "$out/Module.symvers" --profile "$profile"
 grep -Fq -- '-mtune=oryon-1' "$out/kernel/sched/.fair.o.cmd" || { echo "oryon tuning flag missing in .fair.o.cmd" >&2; exit 1; }
 
 # --- pack exactly one AK3 zip into the fresh dist dir ---
-zip=$dist/Liki4Kernel_OP13_A17_300_202_android15-6.6.118_KSUN_33355_SuSFS_v2.4.0_r6-rc1.zip
-bash "$T/pack-ak3.sh" "$out/arch/arm64/boot/Image" "$zip" ksun-susfs-r6-rc1
+zip=$dist/Liki4Kernel_OP13_A17_300_202_android15-6.6.118_KSUN_33355_SuSFS_v2.4.0_r7-rc1.zip
+if [[ $version == r6 ]]; then zip=${zip%_r7-rc1.zip}_r6-rc1.zip; fi
+bash "$T/pack-ak3.sh" "$out/arch/arm64/boot/Image" "$zip" "$profile"
 unzip -p "$zip" Image | cmp - "$out/arch/arm64/boot/Image"
 echo "build-release-ak3 OK: $zip"

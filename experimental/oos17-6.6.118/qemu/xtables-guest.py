@@ -13,7 +13,7 @@ BASE = "https://dl-cdn.alpinelinux.org/alpine/v3.22/main/aarch64"
 PACKAGES = (
     ("musl-1.2.5-r13", "d616c430bcbe0bf452b7f6ea2669f2cad14e85644a7599f4f495115d021742ef",
      ("lib/ld-musl-aarch64.so.1",)),
-    ("busybox-1.37.0-r21", "895c2730bdc4197fb3d1da33b8727bb03e9a9df898f73af72e249595930b6cd3",
+    ("busybox-1.37.0-r24", "8771168337e078615fee25a7133e8198f189659b9d7dbc5960747af1b6a446c7",
      ("bin/busybox",)),
     ("iptables-legacy-1.8.11-r1", "8beced6a354697e50014e2cebe0dcea3dc65d2dbbb708006a149999b3b029919",
      ("usr/sbin/xtables-legacy-multi",)),
